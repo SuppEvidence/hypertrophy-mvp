@@ -1,4 +1,6 @@
 "use server";
+
+import { getLocalRecoveryContext } from "./local-recovery";
 import { isOneOffAlternative } from "@/lib/workouts/one-off-alternative";
 
 import { getNutritionTrainingContext } from "./nutrition-context";
@@ -612,6 +614,7 @@ async function buildWorkoutContext(sessionId: string, userId: string) {
   });
 
   return {
+    localRecovery: await getLocalRecoveryContext(userId, session.completedAt ?? session.performedAt, true),
     approvedMesocycleDesign: approvedDesignContext(session.mesocycle?.approvedDesign),
     workout: {
       sessionId: session.id,

@@ -1,5 +1,7 @@
 "use server";
 
+import { getLocalRecoveryContext } from "./local-recovery";
+
 import { getNutritionTrainingContext } from "./nutrition-context";
 
 import { approvedDesignContext } from "@/lib/mesocycle-design/handoff";
@@ -548,6 +550,7 @@ async function buildMesocycleContext(userId: string, requestedMesocycleId?: stri
     }
   }
   const context = {
+    localRecovery: await getLocalRecoveryContext(userId),
     approvedMesocycleDesign: approvedDesignContext(mesocycle.approvedDesign),
     physiqueEvidence: await getPhysiqueEvidence(userId),
     policy: TRAINING_PROGRAMMING_POLICY,

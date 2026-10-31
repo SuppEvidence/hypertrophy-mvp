@@ -1,3 +1,5 @@
+import { ActivitySteps } from "@/components/metrics/ActivitySteps";
+import { readReport, label } from "@/lib/recovery/model";
 import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -24,7 +26,7 @@ export default async function MetricsPage({
 }) {
   const params = await searchParams;
   const [metricsData, metricVisibility] = await Promise.all([getMetricsPageData(), getUserSettingsForMetrics()]);
-  const { logs, draft, phases } = metricsData;
+  const { logs, draft, phases, activeIssues, activity } = metricsData;
 
   return (
     <div className="space-y-5">
@@ -50,12 +52,19 @@ export default async function MetricsPage({
       ) : null}
 
       <MetricsForm
+        activeIssues={activeIssues}
+        activityValues={activity.editableDays}
         visibility={metricVisibility}
         draft={draft}
         initialLogType={params?.logType}
         initialDate={params?.date}
       />
 
+      {metricVisibility.steps ? <>
+        <ActivitySteps standalone values={activity.editableDays} />
+        <p className="text-sm text-slate-400">Completed seven-day step average: {activity.rollingSevenDays.average ?? "—"} · {activity.rollingSevenDays.recordedDays}/7 days recorded. Missing days stay unknown; today is excluded.</p>
+      </> : null}
+      {metricVisibility.steps && activity.editableDays.length ? <details className="rounded-xl border border-slate-800 p-3"><summary className="cursor-pointer text-sm text-slate-300">Recent activity records</summary><div className="mt-2 grid grid-cols-2 gap-2 text-sm text-slate-400">{activity.editableDays.slice(0,14).map(day => <p key={day.date}>{day.date}: {day.steps} steps</p>)}</div></details> : null}
       <Card>
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -83,11 +92,11 @@ export default async function MetricsPage({
                   <p><span className="text-slate-500">BW:</span> {valueOrDash(log.bodyweight, " kg")}</p>
                   <p><span className="text-slate-500">Waist:</span> {valueOrDash(log.waist, " mm")}</p>
                   <p><span className="text-slate-500">Sleep:</span> {valueOrDash(log.sleepDuration, " h")}</p>
-                  <p><span className="text-slate-500">Steps:</span> {valueOrDash(log.steps)}</p>
+                  <p><span className="text-slate-500">Steps:</span> {valueOrDash(activity.editableDays.find(day => day.date === log.loggedAt.slice(0,10))?.steps ?? log.steps)}</p>
                   <p><span className="text-slate-500">Stress:</span> {valueOrDash(log.stress)}</p>
                   <p><span className="text-slate-500">Readiness:</span> {valueOrDash(log.readiness)}</p>
                   <p><span className="text-slate-500">Fatigue:</span> {valueOrDash(log.manualFatigue)}</p>
-                  <p><span className="text-slate-500">Soreness:</span> {valueOrDash(log.sorenessJointIrritation)}</p>
+                  <p><span className="text-slate-500">Legacy soreness rating:</span> {valueOrDash(log.sorenessJointIrritation)}</p>
                 </div>
 
                 {[log.chest, log.shoulders, log.arms, log.thighs, log.glutes, log.calves].some((value) => value !== null && value !== undefined) ? (
@@ -101,6 +110,9 @@ export default async function MetricsPage({
                   </div>
                 ) : null}
 
+                {log.checkinData ? <div className="mt-3 text-sm text-slate-300">
+                  {(() => { const report = readReport(log.checkinData.report); return report.status === "REPORTED" ? report.entries.map(e => <p key={e.issueId}>{label(e.side)} {label(e.location)} · {label(e.sensation)} · {label(e.trend)} · {label(e.impact)}</p>) : <p>{report.status === "NOTHING_TO_REPORT" ? "Explicitly nothing to report" : "Local symptoms not reported"}</p>; })()}
+                </div> : null}
                 {log.notes ? <p className="mt-3 text-sm text-slate-400">{log.notes}</p> : null}
               </div>
             ))

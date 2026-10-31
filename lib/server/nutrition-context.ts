@@ -1,3 +1,5 @@
+import { getActivityContext, getLocalRecoveryContext } from "./local-recovery";
+import { activityToday } from "@/lib/recovery/dates";
 import "server-only";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -72,7 +74,7 @@ export async function nutritionEvidenceStamp(
   userId: string,
   db: Prisma.TransactionClient = prisma,
 ) {
-  const [metrics, sessions, phases, photos, events, blocks, settings] =
+  const [metrics, sessions, phases, photos, events, blocks, settings, activity, localRecovery] =
     await Promise.all([
       db.metricLog.aggregate({
         where: { userId, isDraft: false },
@@ -108,11 +110,14 @@ export async function nutritionEvidenceStamp(
         where: { userId },
         select: { updatedAt: true },
       }),
+      db.dailyActivity.aggregate({ where: { userId }, _max: { updatedAt: true }, _count: true }),
+      db.localRecoveryCheckin.aggregate({ where: { userId }, _max: { recordedAt: true }, _count: true }),
     ]);
   return createHash("sha256")
     .update(
       JSON.stringify({
         metrics,
+        activity, localRecovery,
         sessions,
         phases,
         activePhase: interpretEnergyPhase(phases)?.startDate ?? null,
@@ -204,7 +209,6 @@ export async function buildNutritionEvidence(userId: string) {
     "readiness",
     "manualFatigue",
     "sorenessJointIrritation",
-    "steps",
   ] as const;
   const weekly = Array.from({ length: 8 }, (_, index) => {
     const end = new Date(now.getTime() - index * 7 * 86400000);
@@ -255,6 +259,8 @@ export async function buildNutritionEvidence(userId: string) {
     };
   }
   return {
+    activity: await getActivityContext(userId,activityToday(now)).then(context => ({ rollingSevenDays: context.rollingSevenDays, completedDays: context.completedDays, interpretation: context.interpretation })),
+    localRecovery: await getLocalRecoveryContext(userId,now),
     asOf: now.toISOString(),
     windowDays: 56,
     settings,

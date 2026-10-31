@@ -140,6 +140,9 @@ model Profile {
   templates WorkoutTemplate[]
   workoutSessions WorkoutSession[]
   metrics MetricLog[]
+  dailyActivities DailyActivity[]
+  localRecoveryIssues LocalRecoveryIssue[]
+  localRecoveryCheckins LocalRecoveryCheckin[]
   setTypes SetType[]
   mesocycles ProgramMesocycle[]
   workoutCoachActions WorkoutCoachAction[]
@@ -859,6 +862,7 @@ model PhysiquePhoto {
 }
 
 model MetricLog {
+  checkinData Json? @map("checkin_data")
   id                      String   @id @default(uuid()) @db.Uuid
   userId                  String   @db.Uuid @map("user_id")
   loggedAt                DateTime @default(now()) @map("logged_at")
@@ -973,4 +977,38 @@ model NutritionEvent {
   user Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@index([userId, createdAt])
   @@map("nutrition_events")
+}
+
+model DailyActivity {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  date DateTime @db.Date
+  steps Int
+  updatedAt DateTime @updatedAt @map("updated_at")
+  user Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([userId, date])
+  @@map("daily_activities")
+}
+model LocalRecoveryIssue {
+  id String @id @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  latest Json
+  observedAt DateTime @map("observed_at")
+  resolvedAt DateTime? @map("resolved_at")
+  user Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, resolvedAt, observedAt])
+  @@map("local_recovery_issues")
+}
+model LocalRecoveryCheckin {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  source String
+  sourceId String @map("source_id")
+  observedAt DateTime @map("observed_at")
+  recordedAt DateTime @default(now()) @map("recorded_at")
+  report Json
+  user Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([userId, source, sourceId])
+  @@index([userId, observedAt])
+  @@map("local_recovery_checkins")
 }

@@ -75,7 +75,7 @@ export function SettingsForm({ settings, setTypes }: SettingsFormProps) {
             <Toggle name="metric_stress" label="Stress" defaultChecked={metrics.stress} />
             <Toggle name="metric_readiness" label="Readiness" defaultChecked={metrics.readiness} />
             <Toggle name="metric_fatigue" label="Manual fatigue" defaultChecked={metrics.fatigue} />
-            <Toggle name="metric_soreness" label="Soreness / joint irritation" defaultChecked={metrics.soreness} />
+            <Toggle name="metric_soreness" label="Local soreness / discomfort" defaultChecked={metrics.soreness} />
             <Toggle name="metric_steps" label="Steps" defaultChecked={metrics.steps} />
           </div>
 

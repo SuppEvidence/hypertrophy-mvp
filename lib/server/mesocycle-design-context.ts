@@ -1,3 +1,4 @@
+import { getLocalRecoveryContext } from "./local-recovery";
 import { getNutritionTrainingContext } from "./nutrition-context";
 import "server-only";
 import { Prisma } from "@prisma/client";
@@ -174,6 +175,7 @@ export async function buildDesignEvidence(userId: string, compact = false) {
   });
   return JSON.parse(
     JSON.stringify({
+      localRecovery: await getLocalRecoveryContext(userId),
       generatedAt: new Date().toISOString(),
       historyWindowDays: 120,
       detail: compact

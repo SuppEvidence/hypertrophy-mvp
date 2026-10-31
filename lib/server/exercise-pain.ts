@@ -1,9 +1,16 @@
 "use server";
 
+import { getActiveLocalIssues, persistLocalReport } from "./local-recovery";
+import {
+  localReportSchema,
+  readReport,
+  type LocalReport,
+} from "@/lib/recovery/model";
 import { requireUserId } from "@/lib/auth/user";
 import { prisma } from "@/lib/db/prisma";
 
 export type ExercisePainContext = {
+  localReport?: LocalReport;
   painFlag: boolean;
   painLocation: string | null;
   painSide: string | null;
@@ -31,7 +38,9 @@ const IMPACT_VALUES = new Set([
 ]);
 
 function cleanEnum(value: unknown, allowed: Set<string>) {
-  const normalized = String(value ?? "").trim().toUpperCase();
+  const normalized = String(value ?? "")
+    .trim()
+    .toUpperCase();
   return allowed.has(normalized) ? normalized : null;
 }
 
@@ -74,7 +83,23 @@ export async function getExercisePainContext(sessionExerciseId: string) {
     return { ok: false as const, error: "Exercise exposure not found." };
   }
 
-  return { ok: true as const, context: row };
+  const [saved, activeIssues] = await Promise.all([
+    prisma.localRecoveryCheckin.findUnique({
+      where: {
+        userId_source_sourceId: {
+          userId,
+          source: "WORKOUT",
+          sourceId: sessionExerciseId,
+        },
+      },
+    }),
+    getActiveLocalIssues(userId),
+  ]);
+  return {
+    ok: true as const,
+    context: { ...row, localReport: readReport(saved?.report) },
+    activeIssues,
+  };
 }
 
 export async function saveExercisePainContext(
@@ -107,7 +132,10 @@ export async function saveExercisePainContext(
         painLocation: cleanEnum(payload.painLocation, LOCATION_VALUES),
         painSide: cleanEnum(payload.painSide, SIDE_VALUES),
         painImpact: cleanEnum(payload.painImpact, IMPACT_VALUES),
-        painNote: String(payload.painNote ?? "").trim().slice(0, 500) || null,
+        painNote:
+          String(payload.painNote ?? "")
+            .trim()
+            .slice(0, 500) || null,
       }
     : {
         painFlag: false,
@@ -165,4 +193,39 @@ export async function saveExercisePainContext(
   });
 
   return { ok: true as const, context };
+}
+
+/** Detailed recovery reports do not manufacture legacy exercise/set pain flags. */
+export async function saveExerciseLocalReport(
+  sessionExerciseId: string,
+  value: LocalReport,
+) {
+  const userId = await requireUserId();
+  const parsed = localReportSchema.safeParse(value);
+  if (!parsed.success)
+    return { ok: false as const, error: "Check the local symptom details." };
+  const existing = await prisma.workoutSessionExercise.findFirst({
+    where: { id: sessionExerciseId, session: { userId } },
+    select: { exerciseId: true },
+  });
+  if (!existing)
+    return { ok: false as const, error: "Exercise exposure not found." };
+  const report = {
+    ...parsed.data,
+    entries: parsed.data.entries.map((e) => ({
+      ...e,
+      exerciseId: existing.exerciseId,
+    })),
+  };
+  await prisma.$transaction((tx) =>
+    persistLocalReport(
+      tx,
+      userId,
+      report,
+      "WORKOUT",
+      sessionExerciseId,
+      new Date(),
+    ),
+  );
+  return { ok: true as const };
 }

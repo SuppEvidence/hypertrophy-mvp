@@ -1,11 +1,14 @@
 "use client";
 
+import { LocalRecoveryFields } from "@/components/metrics/LocalRecoveryFields";
+import { unknownReport, type LocalObservation } from "@/lib/recovery/model";
 import { useState } from "react";
 import { AlertTriangle } from "lucide-react";
 
 import {
   getExercisePainContext,
   saveExercisePainContext,
+  saveExerciseLocalReport,
   type ExercisePainContext,
 } from "@/lib/server/exercise-pain";
 
@@ -44,8 +47,7 @@ const emptyContext: ExercisePainContext = {
 
 function readyToPersist(context: ExercisePainContext) {
   return (
-    !context.painFlag ||
-    Boolean(context.painLocation && context.painImpact)
+    !context.painFlag || Boolean(context.painLocation && context.painImpact)
   );
 }
 
@@ -54,6 +56,10 @@ export function ExercisePainLogger({
 }: {
   sessionExerciseId: string;
 }) {
+  const [activeIssues, setActiveIssues] = useState<
+    (LocalObservation & { observedAt: string })[]
+  >([]);
+  const [detailsSaved, setDetailsSaved] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -64,14 +70,20 @@ export function ExercisePainLogger({
     if (loaded || loading) return;
     setLoading(true);
     setError(null);
-    const result = await getExercisePainContext(sessionExerciseId);
-    if (result.ok) {
-      setContext(result.context);
-      setLoaded(true);
-    } else {
-      setError(result.error);
+    try {
+      const result = await getExercisePainContext(sessionExerciseId);
+      if (result.ok) {
+        setContext(result.context);
+        setActiveIssues(result.activeIssues);
+        setLoaded(true);
+      } else {
+        setError(result.error);
+      }
+    } catch {
+      setError("Could not load exercise symptoms. Please retry.");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }
 
   async function persist(next: ExercisePainContext) {
@@ -80,13 +92,18 @@ export function ExercisePainLogger({
     if (!readyToPersist(next)) return;
 
     setSaving(true);
-    const result = await saveExercisePainContext(sessionExerciseId, next);
-    if (result.ok) {
-      setContext(result.context);
-    } else {
-      setError(result.error);
+    try {
+      const result = await saveExercisePainContext(sessionExerciseId, next);
+      if (result.ok) {
+        setContext({ ...result.context, localReport: next.localReport });
+      } else {
+        setError(result.error);
+      }
+    } catch {
+      setError("Could not save exercise symptoms. Please retry.");
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   }
 
   function update(next: ExercisePainContext) {
@@ -114,7 +131,7 @@ export function ExercisePainLogger({
             size={15}
             className={active ? "text-amber-300" : "text-slate-600"}
           />
-          Pain / ache / odd feeling
+          Soreness / discomfort
         </span>
         <span className="text-[11px] font-medium text-slate-500">
           {loading ? "Loading…" : active ? "Flagged" : "Optional"}
@@ -133,12 +150,15 @@ export function ExercisePainLogger({
                   setContext({ ...context, painFlag: true });
                   setError(null);
                 } else {
-                  void persist({ ...emptyContext });
+                  void persist({
+                    ...emptyContext,
+                    localReport: context.localReport,
+                  });
                 }
               }}
               className="h-4 w-4"
             />
-            Log an issue for this exercise today
+            Flag pain / ache for this exercise today
           </label>
 
           {active ? (
@@ -240,6 +260,48 @@ export function ExercisePainLogger({
               </p>
             </>
           ) : null}
+
+          <details className="rounded-xl border border-slate-700 p-3">
+            <summary className="cursor-pointer text-sm text-slate-300">
+              Detail or follow up this local issue
+            </summary>
+            <LocalRecoveryFields
+              initial={context.localReport ?? unknownReport}
+              active={activeIssues}
+              onChange={(localReport) => {
+                setDetailsSaved(false);
+                setContext({ ...context, localReport });
+              }}
+            />
+            <button
+              type="button"
+              disabled={saving}
+              className="mt-3 min-h-11 rounded-xl bg-slate-800 px-3 text-sm text-slate-100"
+              onClick={async () => {
+                setSaving(true);
+                setError(null);
+                try {
+                  const result = await saveExerciseLocalReport(
+                    sessionExerciseId,
+                    context.localReport ?? unknownReport,
+                  );
+                  if (!result.ok) setError(result.error);
+                  else setDetailsSaved(true);
+                } catch {
+                  setError("Symptom details could not be saved. Please retry.");
+                } finally {
+                  setSaving(false);
+                }
+              }}
+            >
+              Save symptom details
+            </button>
+            {detailsSaved ? (
+              <p role="status" className="mt-2 text-xs text-emerald-300">
+                Symptom details saved.
+              </p>
+            ) : null}
+          </details>
 
           {saving ? (
             <p className="text-[11px] text-slate-500">Saving…</p>

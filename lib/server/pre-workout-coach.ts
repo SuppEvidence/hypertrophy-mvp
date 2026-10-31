@@ -1,3 +1,4 @@
+import { getLocalRecoveryContext } from "./local-recovery";
 import { getNutritionTrainingContext } from "./nutrition-context";
 
 import { approvedDesignContext, designExcludedExerciseIds } from "@/lib/mesocycle-design/handoff";
@@ -259,6 +260,7 @@ async function buildContext(userId: string, input: z.infer<typeof PreWorkoutCoac
   }
   const exerciseById = new Map(catalog.map((exercise) => [exercise.id, exercise]));
   return {
+    localRecovery: await getLocalRecoveryContext(userId),
     physiqueEvidence: await getPhysiqueEvidence(userId),
     now, input, prescription, templates, requestedTemplate, items, candidates, itemBySlot, candidateBySlot,
     nutritionContext: await getNutritionTrainingContext(userId, now),
@@ -355,6 +357,7 @@ function modelContext(context: Awaited<ReturnType<typeof buildContext>>) {
     declaredEnergyPhase: context.energyPhase,
     nutritionContext: context.nutritionContext,
     energyPhaseTimeline: context.energyPhaseTimeline,
+    localRecovery: context.localRecovery,
     globalRecovery: context.globalRecovery,
     localizedReadiness: context.localizedReadiness,
     exposureTolerance: summarizeExposureTolerance(context.history, context.energyPhaseTimeline),

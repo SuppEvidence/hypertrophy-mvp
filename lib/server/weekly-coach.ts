@@ -1,5 +1,7 @@
 "use server";
 
+import { getLocalRecoveryContext } from "./local-recovery";
+
 import { normalizeWeeklySlotReferences, weeklyValidationMessage } from "@/lib/coaching/weekly-slot-references";
 
 import { getWeeklyPlannerAccess } from "./weekly-planner-access";
@@ -282,6 +284,7 @@ export async function generateWeeklyCoachAction(formData: FormData) {
     loadCoachingHistory(userId, null, new Date(Date.now() - 90 * 86400000)),
     getEnergyPhaseTimeline(userId),
   ]);
+  const localRecovery = await getLocalRecoveryContext(userId);
   const nutritionContext = await getNutritionTrainingContext(userId);
   const latestEvidenceAt = new Date(Math.max(0,
     phase ? new Date(phase.startDate).getTime() : 0,
@@ -343,6 +346,7 @@ Plan the remaining hypertrophy workouts for this week. Completed sessions are fi
           coachingNotes: exercises.find((exercise) => exercise.id === row.exerciseId)?.coachingNotes ?? null,
           secondary: row.secondaryMuscles.filter((link) => Number(link.contributionEstimate ?? 0) > 0)
             .map((link) => ({ name: link.muscleName, fraction: Number(link.contributionEstimate) })) })),
+        localRecovery,
         setTypeEvidence: summarizeWeeklySetTypeEvidence(toleranceHistory.filter((row) => candidates.some((slot) => slot.exerciseId === row.exerciseId) || carried?.workouts.some((day) => day.items.some((item) => item.exerciseId === row.exerciseId))), rawRecent.flatMap((session) => session.exercises.map((item) => ({
           exerciseId: item.exerciseId, sets: item.sets,
         })))),

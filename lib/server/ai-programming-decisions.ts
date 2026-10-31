@@ -1,5 +1,7 @@
 "use server";
 
+import { getLocalRecoveryContext } from "./local-recovery";
+
 import { refreshT3Option, readAppliedOption, type RefreshedT3Option } from "@/lib/coaching/t3-decision-refresh";
 
 import { getNutritionTrainingContext } from "./nutrition-context";
@@ -749,6 +751,7 @@ async function buildProgrammingContext(userId: string) {
 
   return {
     context: {
+      localRecovery: await getLocalRecoveryContext(userId),
       approvedMesocycleDesign: approvedDesignContext(mesocycle.approvedDesign),
       physiqueEvidence: await getPhysiqueEvidence(userId),
       policyVersion: TRAINING_POLICY_VERSION,

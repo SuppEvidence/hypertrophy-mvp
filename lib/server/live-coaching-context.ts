@@ -1,3 +1,4 @@
+import { getLocalRecoveryContext } from "./local-recovery";
 import { approvedDesignContext } from "@/lib/mesocycle-design/handoff";
 
 import { getUserExercisePrisma } from "@/lib/server/effective-exercise-data";
@@ -208,6 +209,7 @@ export async function buildLiveExerciseCoachingContext(params: {
   );
 
   return {
+    localRecovery: await getLocalRecoveryContext(params.userId),
     eligibility,
     approvedMesocycleDesign: approvedDesignContext(current.session.mesocycle?.approvedDesign,current.exerciseId),
     workout: {

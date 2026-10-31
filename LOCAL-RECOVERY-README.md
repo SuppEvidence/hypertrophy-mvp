@@ -1,0 +1,1 @@
+Based on main 195be7b. Copy the included folders into your project root. Run npx prisma migrate deploy, then npx prisma generate with your normal database configuration BEFORE deploying the new app. No dependency update required. See docs/local-recovery-morning-checkin.md for usage, safeguards and validation.

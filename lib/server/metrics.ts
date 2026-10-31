@@ -1,5 +1,13 @@
 "use server";
 
+import {
+  getActiveLocalIssues,
+  getActivityContext,
+  persistLocalReport,
+} from "./local-recovery";
+import { localReportSchema, unknownReport } from "@/lib/recovery/model";
+import { activityToday, validDay } from "@/lib/recovery/dates";
+import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUserId } from "@/lib/auth/user";
@@ -44,55 +52,127 @@ export async function createMetricLog(formData: FormData) {
     notes: formData.get("notes")?.toString() ?? "",
   });
 
+  if (!validDay(input.loggedAt))
+    throw new Error("Choose a valid measurement date.");
+  const report = formData.has("localReport")
+    ? localReportSchema.parse(JSON.parse(String(formData.get("localReport"))))
+    : unknownReport;
+  const activityDate = String(formData.get("activityDate") ?? "");
+  const rawSteps = formData.get("activitySteps");
+  const activitySteps =
+    rawSteps === null || String(rawSteps).trim() === ""
+      ? null
+      : z.coerce.number().int().min(0).max(200000).parse(rawSteps);
+  if (activitySteps !== null && !validDay(activityDate))
+    throw new Error("Choose a valid steps date.");
   const data = {
-      userId,
-      loggedAt: dateInputToDate(input.loggedAt),
-      logType: input.logType,
-      bodyweight: input.bodyweight,
-      waist: input.waist,
-      chest: input.chest,
-      shoulders: input.shoulders,
-      arms: input.arms,
-      thighs: input.thighs,
-      glutes: input.glutes,
-      calves: input.calves,
-      sleepDuration: input.sleepDuration,
-      sleepQuality: input.sleepQuality,
-      stress: input.stress,
-      readiness: input.readiness,
-      manualFatigue: input.manualFatigue,
-      sorenessJointIrritation: input.sorenessJointIrritation,
-      steps: input.steps,
-      notes: input.notes || null,
-      isDraft: intent === "draft",
+    userId,
+    loggedAt:
+      input.loggedAt === String(formData.get("clientToday"))
+        ? new Date()
+        : dateInputToDate(input.loggedAt),
+    checkinData: {
+      report,
+      activity: validDay(activityDate)
+        ? { date: activityDate, steps: activitySteps }
+        : null,
+    },
+    logType: input.logType,
+    bodyweight: input.bodyweight,
+    waist: input.waist,
+    chest: input.chest,
+    shoulders: input.shoulders,
+    arms: input.arms,
+    thighs: input.thighs,
+    glutes: input.glutes,
+    calves: input.calves,
+    sleepDuration: input.sleepDuration,
+    sleepQuality: input.sleepQuality,
+    stress: input.stress,
+    readiness: input.readiness,
+    manualFatigue: input.manualFatigue,
+    sorenessJointIrritation: input.sorenessJointIrritation,
+    steps: input.steps,
+    notes: input.notes || null,
+    isDraft: intent === "draft",
   };
 
   const existingDraft = draftId
-    ? await prisma.metricLog.findFirst({ where: { id: draftId, userId, isDraft: true } })
-    : await prisma.metricLog.findFirst({ where: { userId, isDraft: true }, orderBy: { updatedAt: "desc" } });
+    ? await prisma.metricLog.findFirst({
+        where: { id: draftId, userId, isDraft: true },
+      })
+    : await prisma.metricLog.findFirst({
+        where: { userId, isDraft: true },
+        orderBy: { updatedAt: "desc" },
+      });
 
-  if (existingDraft) {
-    await prisma.metricLog.update({ where: { id: existingDraft.id }, data });
-  } else {
-    await prisma.metricLog.create({ data });
-  }
+  await prisma.$transaction(async (tx) => {
+    const row = existingDraft
+      ? await tx.metricLog.update({ where: { id: existingDraft.id }, data })
+      : await tx.metricLog.create({ data });
+    if (intent !== "draft") {
+      if (activitySteps !== null)
+        await tx.dailyActivity.upsert({
+          where: {
+            userId_date: {
+              userId,
+              date: new Date(`${activityDate}T00:00:00Z`),
+            },
+          },
+          create: {
+            userId,
+            date: new Date(`${activityDate}T00:00:00Z`),
+            steps: activitySteps,
+          },
+          update: { steps: activitySteps },
+        });
+      await persistLocalReport(
+        tx,
+        userId,
+        report,
+        "DAILY",
+        row.id,
+        row.loggedAt,
+      );
+    }
+  });
 
   revalidatePath("/metrics");
   revalidatePath("/dashboard");
+  revalidatePath("/train");
   revalidatePath("/ai-analysis/mesocycle");
   revalidatePath("/programs", "layout");
-  redirect(intent === "draft" ? "/metrics?draft=1" : formData.get("addPhotos") === "on" ? `/physique?date=${input.loggedAt}` : "/metrics?saved=1");
+  redirect(
+    intent === "draft"
+      ? "/metrics?draft=1"
+      : formData.get("addPhotos") === "on"
+        ? `/physique?date=${input.loggedAt}`
+        : "/metrics?saved=1",
+  );
 }
 
 export async function getMetricsPageData() {
   const userId = await requireUserId();
   const [logs, draft, phases] = await Promise.all([
-    prisma.metricLog.findMany({ where: { userId, isDraft: false }, orderBy: { loggedAt: "desc" }, take: 10 }),
-    prisma.metricLog.findFirst({ where: { userId, isDraft: true }, orderBy: { updatedAt: "desc" } }),
-    prisma.energyPhase.findMany({ where: { userId }, orderBy: { startDate: "desc" }, take: 30, select: { id: true, phase: true, startDate: true } }),
+    prisma.metricLog.findMany({
+      where: { userId, isDraft: false },
+      orderBy: { loggedAt: "desc" },
+      take: 10,
+    }),
+    prisma.metricLog.findFirst({
+      where: { userId, isDraft: true },
+      orderBy: { updatedAt: "desc" },
+    }),
+    prisma.energyPhase.findMany({
+      where: { userId },
+      orderBy: { startDate: "desc" },
+      take: 30,
+      select: { id: true, phase: true, startDate: true },
+    }),
   ]);
   const mapLog = (log: any) => ({
     id: log.id,
+    checkinData: log.checkinData,
     loggedAt: log.loggedAt.toISOString(),
     bodyweight: numberOrNull(log.bodyweight),
     logType: log.logType ?? "DAILY",
@@ -120,12 +200,28 @@ export async function getMetricsPageData() {
       sorenessJointIrritation: log.sorenessJointIrritation,
     }),
   });
-  return { logs: logs.map(mapLog), draft: draft ? mapLog(draft) : null,
-    phases: phases.map((row) => ({ id: row.id, phase: row.phase, startDate: row.startDate.toISOString().slice(0, 10) })) };
+  const [activeIssues, activity] = await Promise.all([
+    getActiveLocalIssues(userId),
+    getActivityContext(userId, activityToday()),
+  ]);
+  return {
+    activeIssues,
+    activity,
+    logs: logs.map(mapLog),
+    draft: draft ? mapLog(draft) : null,
+    phases: phases.map((row) => ({
+      id: row.id,
+      phase: row.phase,
+      startDate: row.startDate.toISOString().slice(0, 10),
+    })),
+  };
 }
 
 export async function getLatestMetricContext(userId: string) {
-  const latest = await prisma.metricLog.findFirst({ where: { userId, isDraft: false }, orderBy: { loggedAt: "desc" } });
+  const latest = await prisma.metricLog.findFirst({
+    where: { userId, isDraft: false },
+    orderBy: { loggedAt: "desc" },
+  });
   if (!latest) return null;
 
   const plain = {

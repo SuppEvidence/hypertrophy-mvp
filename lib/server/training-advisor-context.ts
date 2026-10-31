@@ -1,3 +1,4 @@
+import { getLocalRecoveryContext } from "./local-recovery";
 import { mechanicsBasis, summarizeExerciseMechanics } from "@/lib/coaching/exercise-mechanics";
 import { isOneOffAlternative } from "@/lib/workouts/one-off-alternative";
 
@@ -236,6 +237,7 @@ export async function buildTrainingAdvisorContext() {
   }));
 
   return {
+    localRecovery: await getLocalRecoveryContext(userId),
     generatedAt: new Date().toISOString(),
     program: {
       id: program.id,

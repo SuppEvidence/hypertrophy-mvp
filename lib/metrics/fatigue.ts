@@ -46,9 +46,7 @@ export function calculateFatigueSummary(input: FatigueInput): FatigueSummary {
   if (typeof input.stress === "number") components.push({ label: "Stress", score: scaleDirect(input.stress) });
   if (typeof input.readiness === "number") components.push({ label: "Readiness", score: scaleInverse(input.readiness) });
   if (typeof input.manualFatigue === "number") components.push({ label: "Manual fatigue", score: scaleDirect(input.manualFatigue) });
-  if (typeof input.sorenessJointIrritation === "number") {
-    components.push({ label: "Soreness / joint irritation", score: scaleDirect(input.sorenessJointIrritation) });
-  }
+  // Local soreness/irritation is interpreted separately, never averaged into systemic fatigue.
 
   if (components.length === 0) return { score: null, category: "Insufficient data", components };
 
