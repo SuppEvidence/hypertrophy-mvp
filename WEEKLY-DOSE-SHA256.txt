@@ -1,0 +1,6 @@
+c9543a7eeae89ded90d841146e04ded69093bea386a51f32bbdcee60ad611b19  app/(protected)/plan/week/page.tsx
+b3b42f695d37b2f465ae51ec6bd28e5f337556b53ba0cf6a8ff67217268ceea1  docs/weekly-dose-review-fix.md
+1ad29a9bcb2d4224f7a62f9bca2fc7e68b109823c2d1a8f99f09097f7f2d8f53  lib/coaching/weekly-coach-policy.ts
+7e87c50b03584001c35efdbd8b8470610ae92db1e2cfc8dea0f64ceac3cebd10  lib/coaching/weekly-dose-reviews.ts
+f87e15f1658aae3cae40652a438e3994b47cbf917fa0612a0904907a47544e65  lib/server/weekly-coach.ts
+ad9a5971e4b59ddbe2ea51fbe8bb92703bf3540120a5ff727c51101383c4bfac  scripts/test-weekly-dose-reviews.ts

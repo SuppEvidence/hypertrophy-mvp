@@ -26,7 +26,7 @@ export const WeeklyCoachPlanSchema = z.object({
   version: z.literal("W1"),
   weekStart: z.iso.date(),
   summary: z.string().max(1800),
-  doseReviews: z.array(WeeklyDoseReviewSchema).max(30).optional(),
+  doseReviews: z.array(WeeklyDoseReviewSchema).max(200).optional(),
   exerciseChanges: z.array(WeeklyExerciseChangeSchema).max(40).optional(),
   userEdited: z.boolean().optional(),
   // Written by the manual editor only; never part of AI output schemas.
@@ -49,7 +49,7 @@ export const WeeklyCoachDeltaSchema = z.object({
   version: z.literal("WD1"),
   weekStart: z.iso.date(),
   summary: z.string().max(1800),
-  doseReviews: z.array(WeeklyDoseReviewSchema).max(30).optional(),
+  doseReviews: z.array(WeeklyDoseReviewSchema).max(200).optional(),
   exerciseChanges: z.array(WeeklyExerciseChangeSchema).max(40).optional(),
   changes: z.array(z.object({
     date: z.iso.date(),
