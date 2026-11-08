@@ -24,12 +24,13 @@ export function carryForwardWeek(input: {
   const regular = new Set(regularSetTypeIds);
   const baseType = regularSetTypeIds[0];
   if (!baseType) return null;
-  const sources = previous.workouts.filter((day) => !input.missedIds.includes(day.id));
-  if (!sources.length) return null;
-  const workouts = availability.map((day, index) => {
-    const weekday = new Date(`${day.date}T12:00:00Z`).getUTCDay();
-    const matching = sources.find((row) => new Date(`${row.date}T12:00:00Z`).getUTCDay() === weekday);
-    const prior = matching ?? sources[index % sources.length];
+  const sources = previous.workouts.filter(day => !input.missedIds.includes(day.id))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  if (!sources.length || availability.length > sources.length) return null;
+  // Carry the training sequence into the new calendar, using each session once.
+  // Weekday labels are availability, not part of a session's identity.
+  const workouts = [...availability].sort((a, b) => a.date.localeCompare(b.date)).map((day, index) => {
+    const prior = sources[index];
     const performed = completed.get(prior.id);
     const templateId = templates.includes(prior.templateId) ? prior.templateId : templates[index % templates.length];
     const chosen = performed?.items.length ? performed.items.flatMap((item, itemIndex) => {
@@ -122,7 +123,9 @@ export function preserveWeeklyExerciseChoices(base: WeeklyCoachPlan | null, prop
   const byId = new Map(exercises.map((row) => [row.id, row]));
   const restored: string[] = [];
   const plan = { ...proposed, workouts: proposed.workouts.map((day) => {
-    const prior = base.workouts.find((row) => row.date === day.date);
+    const sameTemplate = base.workouts.filter(row => row.templateId === day.templateId);
+    const prior = sameTemplate.find(row => row.date === day.date) ??
+      (sameTemplate.length === 1 ? sameTemplate[0] : undefined);
     if (!prior) return day;
     const claimedPrior = new Set<string>();
     const items = day.items.map((item) => {
@@ -143,7 +146,7 @@ export function preserveWeeklyExerciseChoices(base: WeeklyCoachPlan | null, prop
       return { ...item, sourceSlotId: old.sourceSlotId, exerciseId: old.exerciseId,
         reason: "Established exercise retained; weekly dose adjusted without an unexplained swap." };
     });
-    return { ...day, templateId: prior.templateId, items };
+    return { ...day, items };
   }) };
   return { plan, restored };
 }

@@ -3,7 +3,7 @@ import { consolidateWeeklyExercises, validateWeeklyCoachPlan, weeklyExerciseIssu
 import { reallocateMissedWeeklyWork } from "../lib/coaching/weekly-coach-runtime";
 import { coachedWeek, helsinkiDate } from "../lib/coaching/weekly-coach-calendar";
 import { completedWeekBaseline } from "../lib/coaching/weekly-coach-baseline";
-import { applyWeeklyCoachDelta, carryForwardWeek } from "../lib/coaching/weekly-coach-continuity";
+import { applyWeeklyCoachDelta, carryForwardWeek, preserveWeeklyExerciseChoices } from "../lib/coaching/weekly-coach-continuity";
 import { regularWeeklySetTypeIds, weeklyIntroducibleSetTypes } from "../lib/coaching/weekly-set-types";
 
 const a = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -170,3 +170,34 @@ const afterTravel = carryForwardWeek({ previous: plan, weekStart: "2026-10-05",
   actual: [{ occurrenceId: a, items: [{ exerciseId: exercise, sourceSlotId: "slot-1", setTypeIds: [drop, drop, drop], exerciseChoiceIntent: "ONE_OFF_EQUIVALENT" }] }], missedIds: [],
 });
 assert.deepEqual(afterTravel?.workouts[0].items[0].setTypeIds, [type, type, type], "One-off formats must not become the recurring prescription");
+
+const otherTemplate = c;
+const oldWeek = { ...plan, workouts: [
+  day(a, "2026-09-28", 2),
+  { ...day(b, "2026-09-30", 4), templateId: otherTemplate },
+  day(c, "2026-10-02", 6),
+] };
+const moved = carryForwardWeek({ ...carryInput, previous: oldWeek, actual: [], templates: [template, otherTemplate],
+  availability: [{ id: c, date: "2026-10-10", minutes: 55 }, { id: a, date: "2026-10-07", minutes: 60 }, { id: b, date: "2026-10-09", minutes: 45 }],
+})!;
+assert.deepEqual(moved.workouts.map(w => w.items[0].sets), [2, 4, 6], "Shifted dates preserve each prior session exactly once");
+assert.deepEqual(moved.workouts.map(w => w.durationMinutes), [60, 45, 55]);
+const swappedWeek = applyWeeklyCoachDelta(moved, { version: "WD1", weekStart: moved.weekStart, summary: "Spread work",
+  changes: [
+    { ...moved.workouts[1], date: moved.workouts[0].date, items: [...moved.workouts[1].items, { sourceSlotId: `exercise:${b}`, exerciseId: b, sets: 1, setTypeIds: [type], reason: "Add a missing movement" }] },
+    { ...moved.workouts[0], date: moved.workouts[1].date },
+  ],
+})!;
+const adjusted = preserveWeeklyExerciseChoices(moved, swappedWeek, carryInput.exercises).plan;
+assert.equal(adjusted.workouts[0].templateId, otherTemplate, "Continuity must not revert the coach's session move");
+assert.equal(adjusted.workouts[0].id, a);
+assert.equal(adjusted.workouts[0].items.length, 2, "A justified weekly addition survives continuity");
+assert.equal(validateWeeklyCoachPlan(adjusted, { ...evidence, weekStart: moved.weekStart,
+  templateIds: [template, otherTemplate], exercises: carryInput.exercises,
+  availability: moved.workouts.map(w => ({id:w.id,date:w.date,minutes:w.durationMinutes})),
+}).ok, true);
+const concentrated = { ...plan, workouts: plan.workouts.map((w, i) => ({ ...w, items: [{ ...w.items[0], sets: i === 0 ? 8 : 1, setTypeIds: Array(i === 0 ? 8 : 1).fill(type) }] })) };
+const check = validateWeeklyCoachPlan(concentrated, { ...evidence, priorities: { quads: "MAINTAIN" } });
+assert.equal(check.ok, true);
+assert.match(check.warnings.join(" "), /concentrated/);
+console.log("Calendar remapping, coach-led session swaps, added slots and advisory concentration passed.");

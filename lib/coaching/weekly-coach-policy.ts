@@ -108,6 +108,7 @@ export function validateWeeklyCoachPlan(plan: WeeklyCoachPlan, input: {
   allowUnavailableDraft?: boolean;
 }) {
   const errors: string[] = [];
+  const warnings: string[] = [];
   if (plan.weekStart !== input.weekStart) errors.push("Wrong planning week.");
   const slots = new Map(input.candidates.map((row) => [row.id, row]));
   const exercises = new Map(input.exercises.map((row) => [row.id, row]));
@@ -170,8 +171,8 @@ export function validateWeeklyCoachPlan(plan: WeeklyCoachPlan, input: {
     const proposed = weekly - (completedTotals.get(muscleId) ?? 0);
     if (input.priorities?.[muscleId] === "MAINTAIN" && proposed >= 6 &&
       (peakMuscles.get(muscleId) ?? 0) > Math.max(6, proposed * .75)) {
-      errors.push("Maintenance muscle work is too concentrated in one workout.");
+      warnings.push("Maintenance work is concentrated in one workout. Check whether spreading it would improve recovery.");
     }
   }
-  return { ok: errors.length === 0, errors };
+  return { ok: errors.length === 0, errors, warnings: [...new Set(warnings)] };
 }
