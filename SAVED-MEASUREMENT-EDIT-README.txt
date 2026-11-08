@@ -1,0 +1,1 @@
+Copy the included folders into your project root over the Recovery check in addition baseline or later. Deploy normally. In Metrics > Recent logs select Edit measurements on the entry, correct the value, and save. No database migration.

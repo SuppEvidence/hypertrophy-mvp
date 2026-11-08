@@ -248,3 +248,31 @@ export async function getLatestMetricContext(userId: string) {
 
   return { ...plain, fatigue: calculateFatigueSummary(plain) };
 }
+
+export async function editSavedMeasurements(
+  id: string,
+  _previous: { message: string; ok: boolean },
+  formData: FormData,
+) {
+  const userId = await requireUserId();
+  if (!z.string().uuid().safeParse(id).success) return { ok: false, message: "Invalid measurement entry." };
+  const fields = ["bodyweight", "waist", "chest", "shoulders", "arms", "thighs", "glutes", "calves"] as const;
+  const data: Partial<Record<(typeof fields)[number], number | null>> = {};
+  for (const field of fields) {
+    const raw = formData.get(field);
+    if (raw === null) continue;
+    const value = typeof raw === "string" ? raw.trim() : "invalid";
+    if (!value) { data[field] = null; continue; }
+    if (!/^\d+(\.\d{1,2})?$/.test(value) || Number(value) <= 0 || Number(value) > 99999.99) {
+      return { ok: false, message: `Enter a positive value with up to two decimal places for ${field}, or leave it blank.` };
+    }
+    data[field] = Number(value);
+  }
+  if (!Object.keys(data).length) return { ok: false, message: "No measurements submitted." };
+  const result = await prisma.metricLog.updateMany({ where: { id, userId, isDraft: false }, data });
+  if (!result.count) return { ok: false, message: "Saved measurement entry not found." };
+  for (const path of ["/metrics", "/dashboard", "/train", "/progress", "/physique", "/ai-analysis/mesocycle"]) revalidatePath(path);
+  revalidatePath("/plan", "layout");
+  revalidatePath("/programs", "layout");
+  return { ok: true, message: "Measurements updated." };
+}

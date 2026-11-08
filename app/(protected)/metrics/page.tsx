@@ -1,3 +1,4 @@
+import { SavedMeasurementEditor } from "@/components/metrics/SavedMeasurementEditor";
 import { ActivitySteps } from "@/components/metrics/ActivitySteps";
 import { readReport, label } from "@/lib/recovery/model";
 import Link from "next/link";
@@ -113,6 +114,10 @@ export default async function MetricsPage({
                 {log.checkinData ? <div className="mt-3 text-sm text-slate-300">
                   {(() => { const report = readReport(log.checkinData.report); return report.status === "REPORTED" ? report.entries.map(e => <p key={e.issueId}>{label(e.side)} {label(e.location)} · {label(e.sensation)} · {label(e.trend)} · {label(e.impact)}</p>) : <p>{report.status === "NOTHING_TO_REPORT" ? "Explicitly nothing to report" : "Local symptoms not reported"}</p>; })()}
                 </div> : null}
+                <SavedMeasurementEditor id={log.id} values={{
+                  bodyweight: log.bodyweight, waist: log.waist, chest: log.chest, shoulders: log.shoulders,
+                  arms: log.arms, thighs: log.thighs, glutes: log.glutes, calves: log.calves,
+                }} />
                 {log.notes ? <p className="mt-3 text-sm text-slate-400">{log.notes}</p> : null}
               </div>
             ))
