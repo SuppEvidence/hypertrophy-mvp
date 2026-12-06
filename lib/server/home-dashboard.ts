@@ -54,6 +54,7 @@ export async function getHomeDashboardData(userId: string, now = new Date()) {
     metrics,
     latestWeight,
     latestWaist,
+    openRecoveryReports,
   ] = await Promise.all([
     prisma.program.findFirst({
       where: { userId, isActive: true, isArchived: false },
@@ -150,6 +151,9 @@ export async function getHomeDashboardData(userId: string, now = new Date()) {
       },
       orderBy: { loggedAt: "desc" },
       select: metricsSelect,
+    }),
+    prisma.localRecoveryIssue.count({
+      where: { userId, resolvedAt: null, observedAt: { lte: now } },
     }),
   ]);
   const [blocks, savedWeek, weekSessions, recentCompleted] = program
@@ -484,6 +488,7 @@ export async function getHomeDashboardData(userId: string, now = new Date()) {
     weekly: {
       ...weekly,
       href: weeklyHref,
+      weekStart: week.weekStart,
       completedSessions: weekSessions.filter((s) => s.status === "COMPLETED")
         .length,
     },
@@ -519,6 +524,7 @@ export async function getHomeDashboardData(userId: string, now = new Date()) {
       hasDraft: Boolean(photoDraft),
       href: photoHref,
     },
+    openRecoveryReports,
     metrics: {
       bodyweight: metricOverview(metrics, "bodyweight", latestWeight, now),
       waist: metricOverview(metrics, "waist", latestWaist, now),

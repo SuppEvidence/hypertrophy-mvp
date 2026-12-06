@@ -82,6 +82,7 @@ globalThis.__homePrisma = new Proxy(
               return method === "findMany"
                 ? (state.blocks ?? [])
                 : (state.review ?? null);
+            if (model === "localRecoveryIssue") return state.openRecoveryReports ?? 0;
             if (model === "aiProgrammingDecision")
               return state.pendingVolume ?? 0;
             return state[model] ?? (method === "findMany" ? [] : null);
@@ -241,7 +242,19 @@ state.exercise = [{ id: id(5) }];
 state.sessions = [
   { status: "COMPLETED", prescriptionSummary: { weeklyOccurrenceId: id(4) } },
 ];
-assert.equal((await getHomeDashboardData("user", now)).hero.kind, "REST");
+state.openRecoveryReports = 2;
+const reviewed = await getHomeDashboardData("user", now);
+assert.equal(reviewed.hero.kind, "REST");
+assert.equal(reviewed.weekly.weekStart, "2026-10-12");
+assert.equal(reviewed.weekly.completed, 1);
+assert.equal(reviewed.openRecoveryReports, 2);
+const recoveryQuery = calls.find(([model]) => model === "localRecoveryIssue");
+assert.equal(recoveryQuery[2].where.resolvedAt, null);
+assert.equal(recoveryQuery[2].where.observedAt.lte, now);
+const reviewedHtml = render(React.createElement(HomeDashboard, { data: reviewed }));
+assert.match(reviewedHtml, /Weekly review/);
+assert.match(reviewedHtml, /Planned sessions completed/);
+assert.match(reviewedHtml, /Open reports · includes earlier weeks/);
 state.weeklyCoachPlan.status = "PROPOSED";
 assert(
   (await getHomeDashboardData("user", now)).actions.some(
