@@ -3,15 +3,15 @@ import { readFileSync } from "node:fs";
 import { COACHING_WORKLOADS, getCoachingModelConfig } from "../lib/ai/coaching-models";
 
 const expected = {
-  NUTRITION_REVIEW: ["gpt-5.6-sol", "high"],
-  NUTRITION_DISCUSSION: ["gpt-5.6-terra", "medium"],
-  MESOCYCLE_DESIGN: ["gpt-5.6-sol", "high"],
-  PHYSIQUE_CHECKIN: ["gpt-5.6-sol", "high"],
-  EXERCISE_PROFILE: ["gpt-5.6-terra", "medium"],
-  T1: ["gpt-5.6-luna", "low"], T2: ["gpt-5.6-terra", "medium"],
-  WORKOUT_ANALYSIS: ["gpt-5.6-terra", "medium"], T3_VOLUME: ["gpt-5.6-sol", "high"],
-  T3_MESOCYCLE: ["gpt-5.6-sol", "xhigh"],
-  WEEKLY_PLAN: ["gpt-5.6-sol", "high"],
+  NUTRITION_REVIEW: ["gpt-6.2-sol", "high"],
+  NUTRITION_DISCUSSION: ["gpt-6.1-terra", "medium"],
+  MESOCYCLE_DESIGN: ["gpt-6.2-sol", "high"],
+  PHYSIQUE_CHECKIN: ["gpt-6.2-sol", "high"],
+  EXERCISE_PROFILE: ["gpt-6.1-terra", "medium"],
+  T1: ["gpt-6-luna", "low"], T2: ["gpt-6.1-terra", "medium"],
+  WORKOUT_ANALYSIS: ["gpt-6.1-terra", "medium"], T3_VOLUME: ["gpt-6.2-sol", "high"],
+  T3_MESOCYCLE: ["gpt-6.2-sol", "xhigh"],
+  WEEKLY_PLAN: ["gpt-6.2-sol", "high"],
 };
 for (const workload of COACHING_WORKLOADS) {
   const { request, options } = getCoachingModelConfig(workload, { OPENAI_MODEL: "legacy-global-model" });
@@ -21,9 +21,9 @@ for (const workload of COACHING_WORKLOADS) {
 }
 assert.equal(getCoachingModelConfig("T3_VOLUME", { OPENAI_T3_REASONING_EFFORT: "xhigh" }).request.reasoning.effort, "xhigh");
 assert.equal(getCoachingModelConfig("T3_MESOCYCLE", { OPENAI_T3_MESO_REASONING_EFFORT: "high" }).request.reasoning.effort, "high");
-assert.equal(getCoachingModelConfig("T1", { OPENAI_T2_MODEL: "gpt-5.6-sol" }).request.model, "gpt-5.6-luna", "Tier overrides must remain isolated");
+assert.equal(getCoachingModelConfig("T1", { OPENAI_T2_MODEL: "gpt-6.2-sol" }).request.model, "gpt-6-luna", "Tier overrides must remain isolated");
 assert.throws(() => getCoachingModelConfig("T1", { OPENAI_T1_MODEL: " " }), /must not be empty/);
-assert.throws(() => getCoachingModelConfig("T2", { OPENAI_T2_MODEL: "unverified-model" }), /supported GPT-5.6/);
+assert.throws(() => getCoachingModelConfig("T2", { OPENAI_T2_MODEL: "unverified-model" }), /supported coaching model/);
 assert.throws(() => getCoachingModelConfig("T3_VOLUME", { OPENAI_T3_REASONING_EFFORT: "HIGH\/XHIGH" }), /must be/);
 
 // Regression: every model call must actually forward its tier request and budget.
@@ -62,3 +62,6 @@ for (const page of ["app/(protected)/ai-analysis/mesocycle/page.tsx", "app/(prot
 assert.ok(getCoachingModelConfig("T3_VOLUME", {}).options.timeout + 30_000 <= duration("app/(protected)/programs/[programId]/page.tsx"));
 assert.ok(!readFileSync("lib/server/automatic-coaching.ts", "utf8").includes("generateMesocycleRecommendationForUser"), "Meso is not part of the sequential automatic pipeline");
 console.log("Tier routing, isolated overrides, invalid configuration and route-budget checks passed.");
+
+assert.equal(getCoachingModelConfig("WEEKLY_PLAN", { OPENAI_T3_MODEL: "gpt-5.6-sol", OPENAI_WEEKLY_MODEL: "gpt-6.2-sol" }).request.model, "gpt-6.2-sol");
+assert.equal(getCoachingModelConfig("T3_VOLUME", { OPENAI_T3_MODEL: "gpt-5.6-sol", OPENAI_WEEKLY_MODEL: "gpt-6.2-sol" }).request.model, "gpt-5.6-sol");
