@@ -17,7 +17,7 @@ export async function readApprovedWeek(userId: string, programId: string) {
   const missedIds = parseMissedOccurrenceIds(record?.missedIds);
   const allocation = parseWeeklyCoachPlan(record?.allocation) ?? plan;
   const distribution = { workouts: allocation.workouts, unallocatedSets: record?.unallocated ?? 0 };
-  return { record, plan, missedIds, startedIds, completedIds, distribution };
+  return { record, plan: allocation, missedIds, startedIds, completedIds, distribution };
 }
 
 export async function readApprovedOccurrence(userId: string, programId: string, occurrenceId: string) {
