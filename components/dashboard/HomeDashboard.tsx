@@ -185,39 +185,6 @@ export function HomeDashboard({ data }: { data: HomeDashboardData }) {
               )}
             </div>
           </div>
-          {data.program && (
-            <div className="relative mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-white/[0.07] pt-3 text-xs text-slate-400">
-              <CalendarDays size={14} aria-hidden="true" />
-              {weekly.approved && !weekly.needsReview ? (
-                <>
-                  <span>
-                    {weekly.completed}/{weekly.planned} planned sessions
-                    complete
-                  </span>
-                  {weekly.missed > 0 && (
-                    <span>· {weekly.missed} marked missed</span>
-                  )}
-                  {weekly.unallocated > 0 && (
-                    <span>· Some work remains unallocated</span>
-                  )}
-                </>
-              ) : (
-                <>
-                  <span>
-                    {weekly.completedSessions} workouts completed this week
-                  </span>
-                  <span className="text-slate-500">
-                    ·{" "}
-                    {weekly.draft
-                      ? "Weekly proposal saved"
-                      : weekly.needsReview
-                        ? "Saved week needs review"
-                        : "Using program structure"}
-                  </span>
-                </>
-              )}
-            </div>
-          )}
         </Card>
         {block && (
           <Card className="flex flex-col justify-between">
@@ -301,6 +268,42 @@ export function HomeDashboard({ data }: { data: HomeDashboardData }) {
           </Card>
         )}
       </div>
+
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-x-4">
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
+              <CalendarDays size={16} className="text-orange-300" aria-hidden="true" />
+              Weekly review
+            </h2>
+            <p className="mt-1 text-xs text-slate-400">Training since {dateLabel(weekly.weekStart)} · body trends use rolling 7-day windows</p>
+          </div>
+          {data.program && <Link prefetch={false} href={weekly.href} className={quietLink}>Open weekly plan <ArrowRight size={14} aria-hidden="true" /></Link>}
+        </div>
+        <div className="mt-3 grid gap-4 border-t border-slate-800 pt-4 min-[360px]:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <p className="text-xs font-medium text-slate-400">Workouts</p>
+            <p className="mt-1.5 text-2xl font-semibold text-slate-100">
+              {!data.program ? "—" : weekly.approved && !weekly.needsReview ? `${weekly.completed}/${weekly.planned}` : weekly.completedSessions}
+            </p>
+            <p className="mt-1 text-xs leading-5 text-slate-400">
+              {!data.program ? "No active program" : weekly.approved && !weekly.needsReview ? "Planned sessions completed" :
+                weekly.needsReview ? "Logged · saved plan needs review" :
+                weekly.draft ? "Logged · proposal awaiting approval" : "Logged · no approved plan"}
+            </p>
+            {weekly.approved && !weekly.needsReview && weekly.missed > 0 && <p className="mt-1 text-xs text-slate-400">{weekly.missed} marked missed</p>}
+            {weekly.approved && !weekly.needsReview && weekly.unallocated > 0 && <p className="mt-1 text-xs text-amber-200">{weekly.unallocated} sets unallocated</p>}
+          </div>
+          <div>
+            <p className="text-xs font-medium text-slate-400">Local recovery</p>
+            <p className="mt-1.5 text-2xl font-semibold text-slate-100">{data.openRecoveryReports}</p>
+            <p className="mt-1 text-xs leading-5 text-slate-400">Open reports · includes earlier weeks</p>
+          </div>
+          <Metric label="Bodyweight" value={data.metrics.bodyweight} unit="kg" decimals={1} />
+          <Metric label="Waist" value={data.metrics.waist} unit="mm" decimals={0} />
+        </div>
+        <Link prefetch={false} href="/metrics" className={`${quietLink} mt-2`}>Open measurements & recovery <ArrowRight size={14} aria-hidden="true" /></Link>
+      </Card>
 
       {actions.length > 0 ? (
         <Card>
@@ -460,36 +463,6 @@ export function HomeDashboard({ data }: { data: HomeDashboardData }) {
         </Card>
       </div>
 
-      <Card>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-100">Body trends</h2>
-          <Link
-            prefetch={false}
-            href="/metrics"
-            className="inline-flex min-h-11 items-center text-xs font-semibold text-orange-300 hover:text-orange-200"
-          >
-            Log measurements
-            <ArrowRight size={13} className="ml-2" aria-hidden="true" />
-          </Link>
-        </div>
-        <div className="mt-3 grid grid-cols-1 gap-5 min-[360px]:grid-cols-2">
-          <Metric
-            label="Bodyweight"
-            value={data.metrics.bodyweight}
-            unit="kg"
-            decimals={1}
-          />
-          <Metric
-            label="Waist"
-            value={data.metrics.waist}
-            unit="mm"
-            decimals={0}
-          />
-        </div>
-        <p className="mt-4 border-t border-slate-800 pt-3 text-xs leading-5 text-slate-500">
-          Read these alongside your visual check-ins and training response.
-        </p>
-      </Card>
       {block?.volumeSummary && (
         <details className="rounded-2xl border border-slate-800 px-4 py-3">
           <summary className="cursor-pointer py-1 text-sm font-medium text-slate-400">
