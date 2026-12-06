@@ -1,3 +1,4 @@
+import { roughWeeklyWorkoutMinutes } from "@/lib/coaching/weekly-plan-editor";
 import { WeeklyDoseComparison } from "@/components/weekly/WeeklyDoseComparison";
 import { ReviewProgress } from "@/components/coaching/ReviewProgress";
 import { WeeklySetEditor } from "@/components/weekly/WeeklySetEditor";
@@ -5,11 +6,11 @@ import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { approveWeeklyCoachAction, generateWeeklyCoachAction, getWeeklyCoachView, markWeeklyOccurrenceMissedAction, replaceWeeklyPlanExerciseAction } from "@/lib/server/weekly-coach";
+import { approveWeeklyCoachAction, generateWeeklyCoachAction, getWeeklyCoachView, markWeeklyOccurrenceMissedAction, replaceWeeklyPlanExerciseAction, rescheduleWeeklyPlanAction } from "@/lib/server/weekly-coach";
 
 export const maxDuration = 300;
 
-export default async function WeeklyCoachPage({ searchParams }: { searchParams: Promise<{ week?: string; error?: string; approved?: string; reviewed?: string; redistributed?: string; setsUpdated?: string; exerciseUpdated?: string }> }) {
+export default async function WeeklyCoachPage({ searchParams }: { searchParams: Promise<{ week?: string; error?: string; approved?: string; reviewed?: string; redistributed?: string; setsUpdated?: string; rescheduled?: string; exerciseUpdated?: string }> }) {
   const query = await searchParams;
   const view = await getWeeklyCoachView(query.week);
   const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -17,11 +18,12 @@ export default async function WeeklyCoachPage({ searchParams }: { searchParams: 
   return <div className="space-y-5">
     <Link href="/plan" className="text-sm font-semibold text-orange-300">← Plan</Link>
     <PageHeader title="Weekly coach" description="Plan the selected week around its completed work. Next week opens once all this week’s planned workouts are completed, or Sunday at 12:00 Helsinki time; the coach runs only when requested." />
-    {query.error ? <Card className="border-rose-500/30 text-sm text-rose-200"><p role="alert" className="whitespace-pre-line">{query.error}</p><p className="mt-2 text-xs">Your saved plan remains in place. Follow the guidance in the error above. An incomplete coach response does not require changing your inputs.</p></Card> : null}
+    {query.error ? <Card className="border-rose-500/30 text-sm text-rose-200"><p role="alert" className="whitespace-pre-line">{query.error}</p><p className="mt-2 text-xs">Your saved plan is unchanged.</p></Card> : null}
     {query.reviewed ? <Card className="border-sky-500/30 text-sm text-sky-200"><p role="status">Review complete. Inspect the proposal and weekly dose before approving.</p></Card> : null}
     {query.approved ? <Card className="border-emerald-500/30 text-sm text-emerald-200">{view?.isUpcoming ? "Upcoming week approved. Its workouts become available in the logger on Monday." : "Weekly plan approved. Start its scheduled workouts from the logger."}</Card> : null}
     {query.redistributed ? <Card className="border-sky-500/30 text-sm text-sky-200">Missed work has been redistributed into compatible upcoming sessions where capacity allows.</Card> : null}
-    {query.setsUpdated ? <Card className="border-emerald-500/30 text-sm text-emerald-200">Set allocation updated. Review the new weekly totals before approval.</Card> : null}
+    {query.setsUpdated ? <Card className="border-emerald-500/30 text-sm text-emerald-200">{view?.status === "APPROVED" ? "Approved plan updated. Train will use the revised sets." : "Set allocation updated. Review the new weekly totals before approval."}</Card> : null}
+    {query.rescheduled ? <Card className="border-emerald-500/30 text-sm text-emerald-200">Schedule saved. Train will use the updated dates.</Card> : null}
     {query.exerciseUpdated ? <Card className="border-emerald-500/30 text-sm text-emerald-200">Exercise updated in the weekly proposal. Review the revised week before approval.</Card> : null}
     {!view ? <Card>Activate a program to plan a week. <Link href="/programs" className="text-orange-300">Open programs</Link></Card> : <>
       <nav aria-label="Planning week" className="flex flex-wrap gap-2">
@@ -74,30 +76,58 @@ export default async function WeeklyCoachPage({ searchParams }: { searchParams: 
         {view.priorityChecks.length ? <div className="rounded-xl border border-amber-500/30 p-3 text-sm text-amber-200">
           <p className="font-semibold">Allocation needs a look</p>
           <ul className="mt-2 space-y-2 text-xs">{view.priorityChecks.map((check) => <li key={`${check.muscleId}:${check.code}`}>{check.message}</li>)}</ul>
-          <p className="mt-2 text-xs text-slate-400">These checks do not impose category set caps or block approval. Adjust the proposal below, or accept a tradeoff that fits your needs.</p>
+          <p className="mt-2 text-xs text-slate-400">These checks do not impose category set caps or block approval. Review the tradeoff or adjust your sets below.</p>
         </div> : null}
         {view.plan.exerciseChanges?.length ? <div className="rounded-lg border border-slate-800 p-3 text-xs text-slate-300">
           <p className="font-semibold">Exercise changes from the established structure</p>
           {view.plan.exerciseChanges.filter((change) => view.plan?.workouts.some((day) => day.date === change.date && day.items.some((item) => item.exerciseId === change.toExerciseId))).map((change) => <p className="mt-1" key={`${change.date}:${change.sourceSlotId}`}>{change.date} · {view.exerciseNames[change.fromExerciseId] ?? "Previous exercise"} → {view.exerciseNames[change.toExerciseId] ?? "Replacement"}: {change.reason}</p>)}
         </div> : null}
+        {view.status === "APPROVED" ? <p className="text-sm text-slate-400">Move or swap upcoming workouts and adjust sets below. Edits take effect immediately without a coach review. Started, missed and past workouts are locked.</p> : null}
         <WeeklyDoseComparison rows={view.muscleSummary} exerciseTotal={view.weekEffectiveTotal} userEdited={view.plan.userEdited} />
         <div className="grid gap-3 md:grid-cols-2">
           {(view.allocated?.workouts ?? view.plan.workouts).map((day) => {
             const missed = view.missedIds.includes(day.id);
             const started = view.startedIds.includes(day.id);
+            const editable = view.status === "APPROVED" && !missed && !started && day.date >= view.today;
+            const days = view.plan?.workouts ?? [];
+            const destinations = view.editDates.includes(day.date) ? view.editDates.filter((date) => date !== day.date) : [];
+            const timeEstimate = day.estimatedMinutes ?? roughWeeklyWorkoutMinutes(day);
             return <div key={day.id} className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
               <h3 className="font-semibold text-slate-100">{day.date} · {view.templates.find((row) => row.id === day.templateId)?.name ?? "Workout"}</h3>
               <p className="text-xs text-slate-400">{day.durationMinutes} minutes available · {day.items.reduce((sum, item) => sum + item.sets, 0)} physical sets · {missed ? "Missed" : view.completedIds.includes(day.id) ? "Completed" : started ? "Started" : "Planned"}</p>
-              <p className={`mt-1 text-xs ${day.estimatedMinutes != null && day.estimatedMinutes > day.durationMinutes ? "text-amber-200" : "text-slate-400"}`}>
-                {day.estimatedMinutes != null ? `Coach estimate: about ${Math.round(day.estimatedMinutes)} minutes${day.estimatedMinutes > day.durationMinutes ? " · exceeds available time; review the tradeoff before approval" : ""}` : "Time not estimated for this version of the workout."}
+              <p className={`mt-1 text-xs ${timeEstimate > day.durationMinutes ? "text-amber-200" : "text-slate-400"}`}>
+                {day.estimatedMinutes != null ? `Coach estimate: about ${Math.round(timeEstimate)} minutes` : `Rough time check: about ${timeEstimate} minutes before extra rest or warm-up`}
+                {timeEstimate > day.durationMinutes ? " · may exceed available time" : ""}
               </p>
+              {editable && destinations.length ? <details className="mt-2 rounded-lg border border-slate-700 p-2 text-xs">
+                <summary className="cursor-pointer text-orange-300">Move or swap workout</summary>
+                <form action={rescheduleWeeklyPlanAction} className="mt-2 space-y-2" key={view.proposalVersion}>
+                  <input type="hidden" name="weekStart" value={view.weekStart} />
+                  <input type="hidden" name="planId" value={view.recordId ?? ""} />
+                  <input type="hidden" name="occurrenceId" value={day.id} />
+                  <input type="hidden" name="proposalVersion" value={view.proposalVersion} />
+                  <label className="block">Destination
+                    <select className="mt-1 block w-full rounded border border-slate-700 bg-slate-900 p-2" name="date" defaultValue="" required>
+                      <option value="">Choose a day</option>
+                      {destinations.map((date) => {
+                        const other = days.find((row) => row.date === date);
+                        const weekday = weekdays[Math.round((Date.parse(date) - +monday) / 86_400_000)];
+                        return <option key={date} value={date}>{weekday} {date.slice(5)} · {other ? `Swap with ${view.templates.find((row) => row.id === other.templateId)?.name ?? "workout"}` : "Move to open day"}</option>;
+                      })}
+                    </select>
+                  </label>
+                  <label className="block">Minutes on an open day <input name="minutes" type="number" min={20} max={120} required defaultValue={day.durationMinutes} className="ml-1 w-16 rounded border border-slate-700 bg-slate-900 p-1" /></label>
+                  <p className="text-slate-400">When swapping, each date keeps its existing time limit.</p>
+                  <Button type="submit" variant="secondary" pendingText="Saving…">Save schedule</Button>
+                </form>
+              </details> : null}
               <p className="mt-1 text-xs text-slate-500">{day.rationale}</p>
               <ul className="mt-2 space-y-2 text-xs text-slate-300">{day.items.map((item) => {
                 const issue = view.status === "PROPOSED" ? view.exerciseIssues.find((row) => row.occurrenceId === day.id && row.sourceSlotId === item.sourceSlotId) : null;
                 return <li key={item.sourceSlotId} className={issue ? "rounded-lg border border-amber-500/30 p-2" : ""}>
                   {item.sets} × {view.exerciseNames[item.exerciseId] ?? `Unavailable exercise ${item.exerciseId}`} · {item.reason}
                   <p className="mt-1 text-slate-400">Set types: {item.setTypeIds.map((id) => view.setTypeNames[id] ?? "Unavailable type").join(" · ")}</p>
-                  {view.status === "PROPOSED" && !view.proposalStale && issue?.kind !== "UNAVAILABLE" ? <WeeklySetEditor key={`${item.sourceSlotId}:${item.setTypeIds.join(",")}`} weekStart={view.weekStart} planId={view.recordId ?? ""} proposalVersion={view.proposalVersion} occurrenceId={day.id} sourceSlotId={item.sourceSlotId} setTypeIds={item.setTypeIds}
+                  {((view.status === "PROPOSED" && !view.proposalStale && issue?.kind !== "UNAVAILABLE") || (editable && view.exerciseNames[item.exerciseId])) ? <WeeklySetEditor key={`${view.proposalVersion}:${item.sourceSlotId}`} weekStart={view.weekStart} planId={view.recordId ?? ""} proposalVersion={view.proposalVersion} occurrenceId={day.id} sourceSlotId={item.sourceSlotId} setTypeIds={item.setTypeIds}
                     options={view.editSetTypes} /> : null}
                   {issue ? <><p className="mt-1 text-amber-200">{issue.kind === "AVOID" ? "Marked Avoid in your coaching profile. You can accept it for this week or replace it." : "Inactive, archived, or absent from your exercise catalog. Choose a replacement before approval."}</p>
                     <form action={replaceWeeklyPlanExerciseAction} className="mt-2 flex flex-wrap items-end gap-2">

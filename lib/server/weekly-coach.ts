@@ -45,8 +45,9 @@ import { getOpenAIClient } from "@/lib/ai/openai";
 import { WeeklyCoachPlanSchema, WeeklyCoachDeltaSchema, consolidateWeeklyExercises, validateWeeklyCoachPlan, weeklyExerciseIssues } from "@/lib/coaching/weekly-coach-policy";
 import { applyWeeklyCoachDelta, carryForwardWeek, preserveWeeklyExerciseChoices } from "@/lib/coaching/weekly-coach-continuity";
 import { completedWeekBaseline, parseCompletedBaseline } from "@/lib/coaching/weekly-coach-baseline";
-import { coachedWeek, plannerWeekOptions, resolvePlannerWeek } from "@/lib/coaching/weekly-coach-calendar";
+import { coachedWeek, helsinkiDate, plannerWeekOptions, resolvePlannerWeek } from "@/lib/coaching/weekly-coach-calendar";
 import { parseWeeklyCoachPlan, parseMissedOccurrenceIds, reallocateMissedWeeklyWork, weeklyOccurrenceFromSummary } from "@/lib/coaching/weekly-coach-runtime";
+import { editableWeeklyOccurrence, rescheduleWeeklyOccurrence, weeklyEditDates } from "@/lib/coaching/weekly-plan-editor";
 import { toDateOnly } from "@/lib/templates/weeklyPlan";
 import { buildProgramPrescription } from "@/lib/server/prescriptions";
 import { getEnergyPhaseContext, getEnergyPhaseTimeline } from "@/lib/server/energy-phases";
@@ -96,7 +97,7 @@ async function currentWeekSessions(userId: string, programId: string, week = coa
   const prisma = getUserExercisePrisma(userId);
   return prisma.workoutSession.findMany({
     where: { userId, programId, performedAt: { gte: week.start, lt: week.end } },
-    select: { id: true, status: true, prescriptionSummary: true, templateId: true },
+    select: { id: true, status: true, prescriptionSummary: true, templateId: true, performedAt: true },
   });
 }
 
@@ -192,6 +193,7 @@ export async function getWeeklyCoachView(requestedWeek?: string) {
     }
   }
   const displayPlan = approvedAllocation ?? plan;
+  const occupiedDates = new Set([...baseline.sessions.map((session) => session.date), ...sessions.map((session) => helsinkiDate(session.performedAt))]);
   const doseBreakdown = displayPlan ? approvedWeekDose({ plan: displayPlan, missedIds, completedOccurrenceIds: completedIds, startedIds,
     completed: baseline.sessions, exercises: availableExercises, multipliers: Object.fromEntries(multiplier) }) : null;
   const maintenanceBases = readMaintenanceBases(prescription?.activeMesocycle?.t3Assessment);
@@ -199,7 +201,7 @@ export async function getWeeklyCoachView(requestedWeek?: string) {
     priority: row.priority, maintenanceBasis: row.coachingStatus === "BASELINE" ? "UNREVIEWED_BASELINE" : maintenanceBases[row.muscleId], target: Number(row.coachTargetWeeklySets), weekly: muscleDose.get(row.muscleId)?.sets ?? 0,
     directRemaining: doseBreakdown?.notCompleted.primaryMuscleDose[row.muscleId] ?? 0,
     secondaryRemaining: doseBreakdown?.notCompleted.secondaryMuscleDose[row.muscleId] ?? 0,
-    doseReason: plan?.userEdited ? null : plan?.doseReviews?.find((review) => review.muscleId === row.muscleId)?.reason ?? null })) ?? [];
+    doseReason: displayPlan?.userEdited ? null : displayPlan?.doseReviews?.find((review) => review.muscleId === row.muscleId)?.reason ?? null })) ?? [];
   return {
     program, weekStart: week.weekStart, today: week.today, isUpcoming: week.isUpcoming, weekOptions: options, completedSessions: baseline.sessions,
     exerciseNames: Object.fromEntries(availableExercises.map((row) => [row.id, row.name])),
@@ -211,7 +213,7 @@ export async function getWeeklyCoachView(requestedWeek?: string) {
       id: row.id, name: row.name, movementGroupId: row.movementGroupId })),
     slotMovements: Object.fromEntries(prescription ? weeklyCandidates(prescription).map((row) => [row.id, row.movementGroupId]) : []),
     muscleSummary: prescription?.activeMesocycle?.musclePriorities.map((row) => ({ id: row.muscleId, name: row.muscle.name, priority: row.priority, target: Number(row.coachTargetWeeklySets),
-      doseReason: plan?.doseReviews?.find((review) => review.muscleId === row.muscleId)?.reason ?? null,
+      doseReason: displayPlan?.doseReviews?.find((review) => review.muscleId === row.muscleId)?.reason ?? null,
       completed: completedMuscleDose.get(row.muscleId) ?? 0,
       remaining: (muscleDose.get(row.muscleId)?.sets ?? 0) - (completedMuscleDose.get(row.muscleId) ?? 0),
       weekly: Math.round((muscleDose.get(row.muscleId)?.sets ?? 0) * 10) / 10,
@@ -220,7 +222,9 @@ export async function getWeeklyCoachView(requestedWeek?: string) {
       largestSession: Math.round((muscleDose.get(row.muscleId)?.peak ?? 0) * 10) / 10 })) ?? [],
     templates: prescription?.program.templates.map((template) => ({ id: template.id, name: template.name, occurrences: Number(template.expectedOccurrences) })) ?? [],
     proposalVersion: record?.updatedAt.toISOString() ?? "", completedIds,
-    recordId: record?.id ?? null, status: record?.status ?? null, plan, missedIds, startedIds,
+    recordId: record?.id ?? null, status: record?.status ?? null, plan: displayPlan, missedIds, startedIds,
+    editDates: approvedAllocation ? weeklyEditDates(approvedAllocation, week.today, new Set([...missedIds, ...startedIds]),
+      occupiedDates) : [],
     allocated, canGenerate: canReviewWithSessions(sessions),
     proposalStale: record?.status === "PROPOSED" &&
       (baseline.signature !== actualBaseline.signature || plan?.workouts.some((day) => day.date < week.today) === true),
@@ -597,26 +601,29 @@ export async function editWeeklyPlanSetsAction(formData: FormData) {
   const prisma = getUserExercisePrisma(userId);
   const week = await actionPlannerWeek(formData, userId);
   const record = await prisma.weeklyCoachPlan.findFirst({ where: { id: String(formData.get("planId") ?? ""), userId,
-    status: "PROPOSED", weekStart: week.dbWeekStart } });
-  const plan = record && parseWeeklyCoachPlan(record.proposal);
+    status: { in: ["PROPOSED", "APPROVED"] }, weekStart: week.dbWeekStart, program: { isActive: true, isArchived: false } } });
+  const approved = record?.status === "APPROVED";
+  const plan = record && ((approved ? parseWeeklyCoachPlan(record.allocation) : null) ?? parseWeeklyCoachPlan(record.proposal));
   if (!record || !plan) redirect(plannerUrl(week.weekStart, "error=Review%20the%20week%20again."));
-  if (formData.get("proposalVersion") !== record.updatedAt.toISOString()) redirect(plannerUrl(week.weekStart, "error=The%20proposal%20changed.%20Refresh%20before%20editing."));
+  if (formData.get("proposalVersion") !== record.updatedAt.toISOString()) redirect(plannerUrl(week.weekStart, "error=The%20weekly%20plan%20changed.%20Refresh%20before%20editing."));
   const saved = parseCompletedBaseline(record.completedBaseline);
-  const currentBaseline = await currentCompletedBaseline(userId, week);
-  if (!saved || saved.signature !== currentBaseline.signature ||
-      !canReviewWithSessions(await currentWeekSessions(userId, record.programId, week))) {
+  const currentBaseline = approved ? null : await currentCompletedBaseline(userId, week);
+  const sessions = await currentWeekSessions(userId, record.programId, week);
+  const lockedIds = new Set([...parseMissedOccurrenceIds(record.missedIds), ...sessions.map((session) => weeklyOccurrenceFromSummary(session.prescriptionSummary) ?? "")]);
+  if (!approved && (!saved || saved.signature !== currentBaseline?.signature ||
+      !canReviewWithSessions(sessions))) {
     redirect(plannerUrl(week.weekStart, "error=This%20week%20changed.%20Run%20the%20review%20again."));
   }
   const occurrenceId = String(formData.get("occurrenceId") ?? "");
   const sourceSlotId = String(formData.get("sourceSlotId") ?? "");
   const current = await buildProgramPrescription(record.programId, userId, { includeWeeklyPlan: false, asOf: week.prescriptionAsOf });
-  if (!current || current.activeMesocycle?.id !== record.mesocycleId) redirect(plannerUrl(week.weekStart, "error=The%20mesocycle%20changed.%20Review%20again."));
+  if (!current || (current.activeMesocycle?.id ?? null) !== record.mesocycleId) redirect(plannerUrl(week.weekStart, "error=The%20mesocycle%20changed.%20Review%20again."));
   const exercises = await activeExerciseOptions(userId,current.activeMesocycle?.approvedDesign);
-  const count = Number(formData.get("sets"));
+  const count = Number(formData.get("sets") ?? NaN);
   const targetDay = plan.workouts.find((day) => day.id === occurrenceId);
   const target = targetDay?.items.find((item) => item.sourceSlotId === sourceSlotId);
-  if (!target || !Number.isInteger(count) || count < 0 || count > 8 || targetDay!.date < week.today) redirect(plannerUrl(week.weekStart, "error=Invalid%20set%20adjustment."));
-  if (count === 0 && targetDay!.items.length === 1) redirect(plannerUrl(week.weekStart, "error=Keep%20at%20least%20one%20exercise%20in%20this%20workout."));
+  if (!targetDay || !target || !editableWeeklyOccurrence(targetDay, week.today, lockedIds) || !Number.isInteger(count) || count < 0 || count > 8) redirect(plannerUrl(week.weekStart, "error=Invalid%20set%20adjustment."));
+  if (count === 0 && targetDay.items.length === 1) redirect(plannerUrl(week.weekStart, "error=Keep%20at%20least%20one%20exercise%20in%20this%20workout."));
   const regular = regularWeeklySetTypeIds(current.setTypes.map((row) => ({ ...row, multiplier: Number(row.multiplier) })));
   const selectedTypes = Array.from({ length: count }, (_, index) => String(formData.get(`setType:${index}`) ?? ""));
   const manualSetTypeOverrides = (plan.manualSetTypeOverrides ?? []).filter((row) => row.occurrenceId !== occurrenceId || row.sourceSlotId !== sourceSlotId);
@@ -624,26 +631,63 @@ export async function editWeeklyPlanSetsAction(formData: FormData) {
   const adjusted = { ...plan, manualSetTypeOverrides, userEdited: true, doseReviews: undefined, workouts: plan.workouts.map((day) => day.id !== occurrenceId ? day : { ...day,
     estimatedMinutes: null, items: day.items.flatMap((item) => item.sourceSlotId !== sourceSlotId ? [item] : count === 0 ? [] : [{ ...item, sets: count,
       setTypeIds: selectedTypes,
-      reason: "User adjusted weekly set count/types; review updated totals before approval.",
+      reason: "Set count or types adjusted by you.",
     }]) }) };
-  const checked = validateWeeklyCoachPlan(adjusted, { weekStart: week.weekStart,
-    manualSetTypeOverrides: adjusted.manualSetTypeOverrides,
-    availability: adjusted.workouts.map((day) => ({ date: day.date, minutes: day.durationMinutes, id: day.id })),
-    templateIds: current.program.templates.map((row) => row.id), candidates: weeklyCandidates(current), exercises,
-    regularSetTypeIds: regular, introducibleSetTypeIdsByExercise: weeklyIntroducibleSetTypes(exercises, current.setTypes.map((row) => ({ ...row, multiplier: Number(row.multiplier) }))),
-    multipliers: Object.fromEntries(current.setTypes.map((row) => [row.id, Number(row.multiplier)])),
-    priorities: Object.fromEntries(current.activeMesocycle?.musclePriorities.map((row) => [row.muscleId, row.priority]) ?? []),
-    completedMuscles: currentBaseline.sessions.map((session) => session.muscles),
-    excludedDates: currentBaseline.sessions.map((session) => session.date),
-    allowUnavailableDraft: true,
-    allowAvoidedExerciseIds: exercises.filter((row) => row.avoided).map((row) => row.id) });
-  if (!checked.ok) redirect(plannerUrl(week.weekStart, `error=${encodeURIComponent(weeklyValidationMessage(checked.errors))}`));
-  const changed = await prisma.weeklyCoachPlan.updateMany({ where: { id: record.id, userId, status: "PROPOSED", updatedAt: record.updatedAt }, data: { proposal: adjusted as unknown as Prisma.InputJsonValue } });
-  if (changed.count !== 1) redirect(plannerUrl(week.weekStart, "error=The%20proposal%20changed.%20Refresh%20before%20editing."));
+  if (approved) {
+    // Validate the changed entry without re-litigating completed, missed, or unrelated workouts.
+    const activeTypes = new Set(current.setTypes.map((row) => row.id));
+    if ((count > 0 && !exercises.some((row) => row.id === target.exerciseId)) ||
+        selectedTypes.some((id) => !activeTypes.has(id)) ||
+        targetDay.items.reduce((sum, item) => sum + item.sets, count - target.sets) > 36 ||
+        !WeeklyCoachPlanSchema.safeParse(adjusted).success) {
+      redirect(plannerUrl(week.weekStart, "error=" + encodeURIComponent("Use active exercises and set types, with no more than 36 sets per workout.")));
+    }
+  } else {
+    const checked = validateWeeklyCoachPlan(adjusted, { weekStart: week.weekStart,
+      manualSetTypeOverrides: adjusted.manualSetTypeOverrides,
+      availability: adjusted.workouts.map((day) => ({ date: day.date, minutes: day.durationMinutes, id: day.id })),
+      templateIds: current.program.templates.map((row) => row.id), candidates: weeklyCandidates(current), exercises,
+      regularSetTypeIds: regular, introducibleSetTypeIdsByExercise: weeklyIntroducibleSetTypes(exercises, current.setTypes.map((row) => ({ ...row, multiplier: Number(row.multiplier) }))),
+      multipliers: Object.fromEntries(current.setTypes.map((row) => [row.id, Number(row.multiplier)])),
+      priorities: Object.fromEntries(current.activeMesocycle?.musclePriorities.map((row) => [row.muscleId, row.priority]) ?? []),
+      completedMuscles: currentBaseline?.sessions.map((session) => session.muscles),
+      excludedDates: currentBaseline?.sessions.map((session) => session.date),
+      allowUnavailableDraft: true,
+      allowAvoidedExerciseIds: exercises.filter((row) => row.avoided).map((row) => row.id) });
+    if (!checked.ok) redirect(plannerUrl(week.weekStart, `error=${encodeURIComponent(weeklyValidationMessage(checked.errors))}`));
+  }
+  const value = adjusted as unknown as Prisma.InputJsonValue;
+  const changed = await prisma.weeklyCoachPlan.updateMany({ where: { id: record.id, userId, status: record.status, updatedAt: record.updatedAt }, data: approved ? { allocation: value } : { proposal: value } });
+  if (changed.count !== 1) redirect(plannerUrl(week.weekStart, "error=The%20weekly%20plan%20changed.%20Refresh%20before%20editing."));
   revalidatePath("/plan/week");
+  if (approved) { revalidatePath("/log"); revalidatePath("/dashboard"); revalidatePath("/plan"); }
   redirect(plannerUrl(week.weekStart, "setsUpdated=1"));
 }
 
+
+export async function rescheduleWeeklyPlanAction(formData: FormData) {
+  const userId = await requireUserId();
+  const prisma = getUserExercisePrisma(userId);
+  const week = await actionPlannerWeek(formData, userId);
+  const fail = (message: string): never => redirect(plannerUrl(week.weekStart, "error=" + encodeURIComponent(message)));
+  const record = await prisma.weeklyCoachPlan.findFirst({ where: { id: String(formData.get("planId") ?? ""), userId,
+    status: "APPROVED", weekStart: week.dbWeekStart, program: { isActive: true, isArchived: false } } });
+  if (!record || record.updatedAt.toISOString() !== formData.get("proposalVersion")) return fail("The weekly plan changed. Refresh before editing.");
+  const plan = parseWeeklyCoachPlan(record.allocation) ?? parseWeeklyCoachPlan(record.proposal);
+  if (!plan) return fail("The approved weekly plan could not be loaded.");
+  const [sessions, baseline] = await Promise.all([currentWeekSessions(userId, record.programId, week), currentCompletedBaseline(userId, week)]);
+  const adjusted = rescheduleWeeklyOccurrence(plan, {
+    occurrenceId: String(formData.get("occurrenceId") ?? ""), date: String(formData.get("date") ?? ""), minutes: Number(formData.get("minutes")),
+    today: week.today, lockedIds: new Set([...parseMissedOccurrenceIds(record.missedIds), ...sessions.map((session) => weeklyOccurrenceFromSummary(session.prescriptionSummary) ?? "")]),
+    occupiedDates: new Set([...baseline.sessions.map((session) => session.date), ...sessions.map((session) => helsinkiDate(session.performedAt))]),
+  });
+  if (!adjusted) return fail("Choose an unlogged day in this week and enter 20–120 minutes for an empty day. Started and missed workouts are locked.");
+  const changed = await prisma.weeklyCoachPlan.updateMany({ where: { id: record.id, userId, status: "APPROVED", updatedAt: record.updatedAt },
+    data: { allocation: adjusted as unknown as Prisma.InputJsonValue } });
+  if (changed.count !== 1) return fail("The weekly plan changed. Refresh before editing.");
+  for (const path of ["/plan/week", "/plan", "/log", "/dashboard"]) revalidatePath(path);
+  redirect(plannerUrl(week.weekStart, "rescheduled=1"));
+}
 
 export async function markWeeklyOccurrenceMissedAction(formData: FormData) {
   const userId = await requireUserId();
@@ -664,9 +708,10 @@ export async function markWeeklyOccurrenceMissedAction(formData: FormData) {
   const startedIds = sessions.map((session) => weeklyOccurrenceFromSummary(session.prescriptionSummary)).filter((id): id is string => Boolean(id));
   const redistributed = reallocateMissedWeeklyWork(currentPlan, [occurrenceId], startedIds, new Map(catalog.map((item) => [item.id, item.movementGroupId])),
     new Set(regularTypes.filter((row) => !isEdtSetType(row) && Math.abs(Number(row.multiplier) - 1) < .001).map((row) => row.id)), existingMissed);
-  await prisma.weeklyCoachPlan.update({ where: { id: record.id }, data: { missedIds: missed,
+  const changed = await prisma.weeklyCoachPlan.updateMany({ where: { id: record.id, userId, status: "APPROVED", updatedAt: record.updatedAt }, data: { missedIds: missed,
     allocation: { ...currentPlan, workouts: redistributed.workouts } as unknown as Prisma.InputJsonValue,
     unallocated: record.unallocated + redistributed.unallocatedSets } });
+  if (changed.count !== 1) redirect(plannerUrl(week.weekStart, "error=" + encodeURIComponent("The weekly plan changed. Refresh before marking a workout missed.")));
   revalidatePath("/plan/week"); revalidatePath("/log");
   redirect(plannerUrl(week.weekStart, "redistributed=1"));
 }
