@@ -1,5 +1,5 @@
-import { coachedWeek } from "@/lib/coaching/weekly-coach-calendar";
 "use server";
+import { coachedWeek } from "@/lib/coaching/weekly-coach-calendar";
 
 import { WeeklyWorkoutUnavailableError } from "@/lib/coaching/weekly-workout-error";
 import { designExcludedExerciseIds } from "@/lib/mesocycle-design/handoff";
