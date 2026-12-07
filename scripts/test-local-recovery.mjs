@@ -376,15 +376,19 @@ db.workoutSessionExercise.findMany = async () => [
     },
   },
 ];
-db.workoutSessionExercise.groupBy = async () => [];
+db.$queryRaw = async (strings, ...values) => {
+  assert.match(strings.join("?"), /EXISTS/);
+  assert(values.includes(user));
+  return [];
+};
 const context = await api.getLocalRecoveryContext(
   user,
-  new Date("2026-10-31T12:00:00Z"),
+  new Date(),
 );
 assert(context.active.length);
 assert.equal(
-  context.recentExerciseContext[0].recordedExposuresBeforeLastSevenDays,
-  0,
+  context.recentExerciseContext[0].hasRecordedExposureBeforeLastSevenDays,
+  false,
 );
 assert.match(
   context.recentExerciseContext[0].interpretation,

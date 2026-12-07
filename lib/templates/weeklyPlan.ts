@@ -1,3 +1,4 @@
+import { coachedWeek } from "@/lib/coaching/weekly-coach-calendar";
 export type StoredWeeklyPlan = {
   weekStart: string;
   missedTemplateIds: string[];
@@ -97,7 +98,7 @@ export function toDateOnly(date: Date) {
   return date.toISOString().slice(0, 10);
 }
 
-export function parseStoredWeeklyPlan(value: unknown, expectedWeekStart = toDateOnly(startOfIsoWeek())): StoredWeeklyPlan {
+export function parseStoredWeeklyPlan(value: unknown, expectedWeekStart = coachedWeek().weekStart): StoredWeeklyPlan {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return { weekStart: expectedWeekStart, missedTemplateIds: [], recipientExcludedTemplateIds: [] };
   }

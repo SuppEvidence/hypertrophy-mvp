@@ -1,9 +1,10 @@
 import "server-only";
+import { cache } from "react";
 import { prisma } from "@/lib/db/prisma";
 import { parseWeeklyCoachPlan, parseMissedOccurrenceIds, weeklyOccurrenceFromSummary } from "@/lib/coaching/weekly-coach-runtime";
 import { coachedWeek } from "@/lib/coaching/weekly-coach-calendar";
 
-export async function readApprovedWeek(userId: string, programId: string) {
+async function loadApprovedWeek(userId: string, programId: string) {
   const week = coachedWeek();
   const record = await prisma.weeklyCoachPlan.findUnique({ where: { programId_weekStart: { programId, weekStart: week.dbWeekStart } } });
   const plan = record?.status === "APPROVED" && record.userId === userId ? parseWeeklyCoachPlan(record.proposal) : null;
@@ -19,6 +20,9 @@ export async function readApprovedWeek(userId: string, programId: string) {
   const distribution = { workouts: allocation.workouts, unallocatedSets: record?.unallocated ?? 0 };
   return { record, plan: allocation, missedIds, startedIds, completedIds, distribution };
 }
+
+// Reuse the week snapshot within a server render; server actions still load fresh state.
+export const readApprovedWeek = cache(loadApprovedWeek);
 
 export async function readApprovedOccurrence(userId: string, programId: string, occurrenceId: string) {
   const week = await readApprovedWeek(userId, programId);

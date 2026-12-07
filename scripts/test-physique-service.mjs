@@ -9,12 +9,13 @@ const muscleId="33333333-3333-4333-8333-333333333333";
 let seq=0;const uuid=()=>`44444444-4444-4444-8444-${String(++seq).padStart(12,"0")}`;
 const rows=new Map(),objects=new Map();let calls=0,lastRequest,failProvider=false,duringAI;
 const settings={physiqueTrainingLevel:"LATE_INTERMEDIATE_ADVANCED",physiqueGainWeeks:10,physiqueMaintenanceWeeks:6,physiqueGoal:"Classic proportions"};
-const metrics=[{id:uuid(),userId,loggedAt:new Date("2026-08-06T12:00:00Z"),updatedAt:new Date("2026-08-06T12:00:00Z"),isDraft:false,bodyweight:76,waist:760,chest:955,shoulders:1190,arms:390,thighs:580,glutes:null,calves:null},
+const metrics=[{id:uuid(),userId,loggedAt:new Date("2026-08-05T22:00:00Z"),updatedAt:new Date("2026-08-05T22:00:00Z"),isDraft:false,bodyweight:76,waist:760,chest:955,shoulders:1190,arms:390,thighs:580,glutes:null,calves:null},
  {id:uuid(),userId,loggedAt:new Date("2026-10-15T12:00:00Z"),updatedAt:new Date("2026-10-15T12:00:00Z"),isDraft:false,bodyweight:74,waist:720,chest:955,shoulders:1165,arms:390,thighs:580,glutes:null,calves:null}];
 const full=r=>r?{...r,photos:[...r.photos].map(p=>({...p})),metricLog:metrics.find(m=>m.id===r.metricLogId)??null}:null;
 function valid(r,w){return !!r&&(!w.id||r.id===w.id)&&(!w.userId||r.userId===w.userId)&&(w.revision===undefined||r.revision===w.revision)&&(!w.analysisToken||r.analysisToken===w.analysisToken);}
 function apply(r,data){for(const[k,v]of Object.entries(data)){if(k==="revision")r[k]+=v.increment;else if(k==="analysisDraft"&&v&&v.constructor?.name?.includes("DbNull"))r[k]=null;else r[k]=v;}r.updatedAt=new Date();}
 const db={
+ nutritionEvent:{findFirst:async()=>null},
  programMesocycle:{findFirst:async()=>null},
  userSettings:{findUnique:async()=>settings,upsert:async({update})=>Object.assign(settings,update)},
  energyPhase:{findMany:async()=>[{phase:"GAINING",startDate:new Date("2026-07-01")}]},

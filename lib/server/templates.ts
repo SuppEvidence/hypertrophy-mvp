@@ -14,7 +14,7 @@ import { buildProgramPrescription } from "@/lib/server/prescriptions";
 import { readApprovedWeek } from "@/lib/server/weekly-coach-read";
 import { defaultTemplateName } from "@/lib/templates/defaults";
 import { formatRotationSequenceText, parseRotationSequenceInput } from "@/lib/templates/rotationSequence";
-import { endOfIsoWeek, startOfIsoWeek, toDateOnly } from "@/lib/templates/weeklyPlan";
+import { coachedWeek as currentCoachedWeek } from "@/lib/coaching/weekly-coach-calendar";
 import {
   templateExerciseSchema,
   templateExerciseSetPlanSchema,
@@ -456,7 +456,8 @@ export async function updateProgramWeeklyMissedWorkouts(programId: string, formD
   const prisma = getUserExercisePrisma(userId);
   const program = await prisma.program.findFirst({ where: { id: programId, userId, isArchived: false } });
   if (!program) redirect("/templates");
-  const coachedWeek = await prisma.weeklyCoachPlan.findUnique({ where: { programId_weekStart: { programId, weekStart: startOfIsoWeek() } }, select: { status: true } });
+  const calendar = currentCoachedWeek();
+  const coachedWeek = await prisma.weeklyCoachPlan.findUnique({ where: { programId_weekStart: { programId, weekStart: calendar.dbWeekStart } }, select: { status: true } });
   if (coachedWeek?.status === "APPROVED") redirect("/plan/week");
 
   const templates = await prisma.workoutTemplate.findMany({
@@ -464,14 +465,13 @@ export async function updateProgramWeeklyMissedWorkouts(programId: string, formD
     select: { id: true },
   });
   const validTemplateIds = new Set(templates.map((template) => template.id));
-  const weekStartDate = startOfIsoWeek();
   const completedSessions: Array<{ templateId: string | null }> = await prisma.workoutSession.findMany({
     where: {
       userId,
       programId,
       status: "COMPLETED",
       templateId: { not: null },
-      performedAt: { gte: weekStartDate, lt: endOfIsoWeek(weekStartDate) },
+      performedAt: { gte: calendar.start, lt: calendar.end },
     },
     select: { templateId: true },
   });
@@ -494,7 +494,7 @@ export async function updateProgramWeeklyMissedWorkouts(programId: string, formD
     where: { id: program.id },
     data: {
       weeklyPlan: {
-        weekStart: toDateOnly(weekStartDate),
+        weekStart: calendar.weekStart,
         missedTemplateIds,
         recipientExcludedTemplateIds: Array.from(completedTemplateIds),
       },

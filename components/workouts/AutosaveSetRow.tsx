@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { WORKOUT_SET_COMPLETION_EVENT } from "@/components/workouts/ExerciseCollapseCard";
 import {
@@ -16,6 +16,7 @@ import {
   EXECUTION_COMPROMISE_REASONS,
   type ExecutionCompromiseReason,
 } from "@/lib/workouts/execution-quality";
+import { useSetAutosave } from "./useSetAutosave";
 import { autosaveWorkoutSetCore } from "@/lib/server/workout-set-autosave";
 import { COACH_SET_SAVED_EVENT, COACH_SET_STARTED_EVENT } from "@/components/workouts/LiveWorkoutCoach";
 import { object, readPrescription } from "@/lib/coaching/workout-coach-policy";
@@ -126,9 +127,6 @@ export function AutosaveSetRow({
     "idle" | "saving" | "saved" | "error"
   >("idle");
 
-  const [isPending, startTransition] = useTransition();
-  const didMount = useRef(false);
-  const saveVersion = useRef(0);
   const lastSavedCompletion = useRef(set.isCompleted);
   const selectedSetType = setTypes.find((option) => option.id === setTypeId);
   const currentIntensifierKind = intensifierKind(selectedSetType?.name);
@@ -138,38 +136,27 @@ export function AutosaveSetRow({
     [weight, reps, rir, setTypeId, isCompleted],
   );
 
-  useEffect(() => {
-    if (!didMount.current) {
-      didMount.current = true;
-      return;
-    }
-
-    setStatus("saving");
-    const currentVersion = saveVersion.current + 1;
-    saveVersion.current = currentVersion;
-    const timeout = window.setTimeout(() => {
-      startTransition(async () => {
-        const result = await autosaveWorkoutSetCore(set.id, payload);
-        if (saveVersion.current !== currentVersion) return;
-        setStatus(result.ok ? "saved" : "error");
-        if (result.ok) window.dispatchEvent(new CustomEvent(COACH_SET_SAVED_EVENT, {
-          detail: { setId: set.id, isCompleted: payload.isCompleted },
+  useSetAutosave(set.id, payload, 650, async (value) => {
+    try {
+      const result = await autosaveWorkoutSetCore(set.id, value);
+      setStatus(result.ok ? "saved" : "error");
+      if (result.ok) {
+        window.dispatchEvent(new CustomEvent(COACH_SET_SAVED_EVENT, {
+          detail: { setId: set.id, isCompleted: value.isCompleted },
         }));
-        if (
-          result.ok &&
-          lastSavedCompletion.current !== payload.isCompleted
-        ) {
-          lastSavedCompletion.current = payload.isCompleted;
-          window.dispatchEvent(
-            new CustomEvent(WORKOUT_SET_COMPLETION_EVENT, {
-              detail: { setId: set.id, isCompleted: payload.isCompleted },
-            }),
-          );
+        if (lastSavedCompletion.current !== value.isCompleted) {
+          lastSavedCompletion.current = value.isCompleted;
+          window.dispatchEvent(new CustomEvent(WORKOUT_SET_COMPLETION_EVENT, {
+            detail: { setId: set.id, isCompleted: value.isCompleted },
+          }));
         }
-      });
-    }, 650);
-    return () => window.clearTimeout(timeout);
-  }, [payload, set.id]);
+      }
+      return result.ok;
+    } catch {
+      setStatus("error");
+      return false;
+    }
+  }, () => setStatus("saving"));
 
   useEffect(() => {
     if (!startedAt || endedAt) return;
@@ -186,7 +173,7 @@ export function AutosaveSetRow({
   }, [startedAt, endedAt]);
 
   const statusText =
-    isPending || status === "saving"
+    status === "saving"
       ? "Saving"
       : status === "saved"
         ? "Saved"

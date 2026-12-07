@@ -8,6 +8,7 @@ export async function applyWeeklyCoachOccurrence(args: {
   userId: string;
   programId: string;
   occurrenceId: string;
+  approvedOccurrence?: Awaited<ReturnType<typeof readApprovedOccurrence>>;
   mesocycleId: string | null;
   items: GeneratedPrescriptionItem[];
   movementDefaults: Array<{ exerciseId: string; exerciseName: string; movementGroupId: string; movementGroupName: string; movementGroupSortOrder: number;
@@ -15,7 +16,8 @@ export async function applyWeeklyCoachOccurrence(args: {
     primaryMuscles: GeneratedPrescriptionItem["primaryMuscles"]; secondaryMuscles: GeneratedPrescriptionItem["secondaryMuscles"] }>;
   setTypes: Array<{ id: string; name: string; slug?: string | null; multiplier: unknown; isIntensifier: boolean }>;
 }) {
-  const found = await readApprovedOccurrence(args.userId, args.programId, args.occurrenceId);
+  const found = args.approvedOccurrence === undefined
+    ? await readApprovedOccurrence(args.userId, args.programId, args.occurrenceId) : args.approvedOccurrence;
   if (!found || found.mesocycleId !== args.mesocycleId) return null;
   const { occurrence } = found;
   const normalTypes = new Map(args.setTypes.filter((type) => !type.isIntensifier && !isEdtSetType(type) && Math.abs(Number(type.multiplier) - 1) < .001).map((type) => [type.id, type]));

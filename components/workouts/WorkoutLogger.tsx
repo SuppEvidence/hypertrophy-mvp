@@ -1,3 +1,4 @@
+import { FinishWorkoutForm } from "@/components/workouts/FinishWorkoutForm";
 import { OneOffAlternative } from "@/components/workouts/OneOffAlternative";
 import { OneOffSetRow } from "@/components/workouts/OneOffSetRow";
 import { isOneOffAlternative } from "@/lib/workouts/one-off-alternative";
@@ -18,7 +19,6 @@ import { Field } from "@/components/ui/Field";
 import {
   addSessionExercise,
   addWorkoutSet,
-  finishWorkout,
   getWorkoutLoggerData,
   removeWorkoutSet,
   startWorkout,
@@ -690,17 +690,7 @@ export function WorkoutLogger({
           />
 
           {isDraftSession ? (
-            <form
-              action={finishWorkout.bind(null, activeSession.id)}
-              className="space-y-3 rounded-2xl border border-slate-700 bg-slate-900 p-3"
-            >
-              <Field
-                label="Session notes"
-                name="notes"
-                placeholder="Optional"
-              />
-              <Button className="w-full">Finish workout</Button>
-            </form>
+            <FinishWorkoutForm sessionId={activeSession.id} />
           ) : (
             <DeleteWorkoutButton sessionId={activeSession.id} />
           )}

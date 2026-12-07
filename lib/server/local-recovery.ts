@@ -2,7 +2,7 @@ import { exerciseAccessWhere } from "./exercise-catalog-policy";
 import { getUserExercisePrisma } from "./effective-exercise-data";
 import { isOneOffAlternative } from "@/lib/workouts/one-off-alternative";
 import "server-only";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import {
   localSignal,
@@ -119,41 +119,34 @@ export async function getLocalRecoveryContext(
           },
         })
       : [];
-  const exerciseIds = [...new Set(recentTraining.map((e) => e.exerciseId))];
-  const earlier = exerciseIds.length
-    ? await prisma.workoutSessionExercise.groupBy({
-        by: ["exerciseId"],
-        where: {
-          exerciseId: { in: exerciseIds },
-          session: {
-            userId,
-            status: "COMPLETED",
-            performedAt: { lt: new Date(at.getTime() - 7 * 86400000) },
-          },
-        },
-        _count: { _all: true },
-      })
-    : [];
-  const priorCounts = new Map(
-    earlier.map((row) => [row.exerciseId, row._count._all]),
-  );
-  const recentExerciseContext = recentTraining
-    .filter(
-      (row, index, rows) =>
-        rows.findIndex((other) => other.exerciseId === row.exerciseId) ===
-        index,
+  const recentDistinct = [...new Map(
+    [...recentTraining].reverse().map((row) => [row.exerciseId, row]),
+  ).values()].sort((a, b) => +b.session.performedAt - +a.session.performedAt).slice(0, 12);
+  const cutoff = new Date(at.getTime() - 7 * 86400000);
+  // Only existence matters for novelty; stop at the first qualifying exposure per exercise.
+  const seenEarlier = new Set(recentDistinct.length ? (await prisma.$queryRaw<{ exerciseId: string }[]>`
+    SELECT candidate.id AS "exerciseId"
+    FROM unnest(ARRAY[${Prisma.join(recentDistinct.map((row) => row.exerciseId))}]::uuid[]) AS candidate(id)
+    WHERE EXISTS (
+      SELECT 1
+      FROM workout_session_exercises exposure
+      JOIN workout_sessions session ON session.id = exposure.session_id
+      WHERE exposure.exercise_id = candidate.id AND session.user_id = ${userId}::uuid
+        AND session.status = 'COMPLETED' AND session.performed_at < ${cutoff}
     )
-    .slice(0, 12)
+  `).map((row) => row.exerciseId) : []);
+  const recentExerciseContext = recentDistinct
     .map((row) => ({
       exerciseId: row.exerciseId,
       name: row.exercise.name,
       lastRecordedAt: row.session.performedAt.toISOString(),
       primaryMuscleNames: row.exercise.primaryMuscles.map((m) => m.muscle.name),
-      recordedExposuresBeforeLastSevenDays:
-        priorCounts.get(row.exerciseId) ?? 0,
+      hasRecordedExposureBeforeLastSevenDays: seenEarlier.has(row.exerciseId),
       interpretation: isOneOffAlternative(row.exerciseChoiceIntent)
         ? "Temporary alternative; performance/novelty comparisons uncertain"
-        : "No earlier recorded exposure may suggest novelty, not prove it",
+        : seenEarlier.has(row.exerciseId)
+          ? "Earlier recorded exposure exists"
+          : "No earlier recorded exposure may suggest novelty, not prove it",
     }));
   const compact = (entry: import("@/lib/recovery/model").LocalObservation) => ({
     ...entry,

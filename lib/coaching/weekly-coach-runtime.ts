@@ -17,12 +17,12 @@ export function parseMissedOccurrenceIds(value: unknown): string[] {
 
 // Redistribute only still-planned work, inside the same movement pattern and
 // only into sessions that have not started. No AI call or template mutation.
-export function reallocateMissedWeeklyWork(plan: WeeklyCoachPlan, missedIds: string[], startedIds: string[], movementByExercise: Map<string, string>, regularSetTypeIds: Set<string>, excludedIds: string[] = []) {
+export function reallocateMissedWeeklyWork(plan: WeeklyCoachPlan, missedIds: string[], startedIds: string[], movementByExercise: Map<string, string>, regularSetTypeIds: Set<string>, excludedIds: string[] = [], earliestDate = plan.weekStart) {
   const missed = new Set(missedIds);
   const excluded = new Set(excludedIds);
   const started = new Set(startedIds);
   const workouts = plan.workouts.map((day) => ({ ...day, items: day.items.map((item) => ({ ...item, setTypeIds: [...item.setTypeIds] })) }));
-  const recipients = workouts.filter((day) => !missed.has(day.id) && !excluded.has(day.id) && !started.has(day.id));
+  const recipients = workouts.filter((day) => !missed.has(day.id) && !excluded.has(day.id) && !started.has(day.id) && day.date >= earliestDate);
   const missing = workouts.filter((day) => missed.has(day.id));
   let unallocatedSets = 0;
   for (const day of missing) for (const item of day.items) {
@@ -42,7 +42,7 @@ export function reallocateMissedWeeklyWork(plan: WeeklyCoachPlan, missedIds: str
         if (!target && targetDay.items.length < 16 && !targetDay.items.some((row) => row.exerciseId === item.exerciseId)) {
           // A compatible movement may be missing entirely from the remaining sessions.
           // Carry its exercise into one of them without editing the underlying template.
-          target = { ...item, sourceSlotId: `exercise:${item.exerciseId}`, sets: 0, setTypeIds: [], reason: `Redistributed from missed ${day.date}: ${item.reason}` };
+          target = { ...item, sourceSlotId: `exercise:${item.exerciseId}`, sets: 0, setTypeIds: [], reason: `Redistributed from missed ${day.date}: ${item.reason}`.slice(0, 240) };
           targetDay.items.push(target);
         }
         if (!target) continue;
