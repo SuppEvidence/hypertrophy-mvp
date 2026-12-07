@@ -1,3 +1,4 @@
+import { followUpSchema } from "@/lib/coaching/decision-follow-up";
 import { getActivityContext, getLocalRecoveryContext } from "./local-recovery";
 import { activityToday } from "@/lib/recovery/dates";
 import "server-only";
@@ -34,6 +35,7 @@ export async function getNutritionTrainingContext(
   const baseline = baselineSchema.safeParse(accepted?.baseline);
   const details = accepted?.details as Record<string, unknown> | undefined;
   const r = reportSchema.safeParse(report?.details);
+  const followUp = followUpSchema.safeParse(details?.followUp);
   return {
     updatedAt: new Date(
       Math.max(
@@ -52,6 +54,8 @@ export async function getNutritionTrainingContext(
         ? details.trainingHandoff
         : null,
     reviewDueOn: details?.reviewDueOn ?? null,
+    userRecordedOutcome: followUp.success && followUp.data.outcome
+      ? { outcome: followUp.data.outcome, observation: followUp.data.outcomeNote } : null,
     phaseApplied: details?.phaseApplied ?? false,
     phaseGuidance:
       "Only the current energy-phase timeline establishes the phase. A proposed phase may have been declined.",
@@ -97,7 +101,7 @@ export async function nutritionEvidenceStamp(
         _count: true,
       }),
       db.nutritionEvent.aggregate({
-        where: { userId },
+        where: { userId, kind: { in: ["BASELINE", "ACCEPTED", "CHECK_IN"] } },
         _max: { createdAt: true },
         _count: true,
       }),
@@ -295,6 +299,7 @@ export async function buildNutritionEvidence(userId: string) {
     })),
     recentNutritionEvents: events.map((e) => {
       const d = e.details as Record<string, unknown>;
+      const trial = followUpSchema.safeParse(d.followUp);
       return {
         kind: e.kind,
         createdAt: e.createdAt,
@@ -305,6 +310,9 @@ export async function buildNutritionEvidence(userId: string) {
                 summary: d.summary,
                 reviewCriteria: d.reviewCriteria,
                 reviewDueOn: d.reviewDueOn,
+                trialOutcome: trial.success && trial.data.outcome ? {
+                  choice: trial.data.outcome, observation: trial.data.outcomeNote,
+                } : null,
                 phaseApplied: d.phaseApplied,
                 trainingHandoff: d.trainingHandoff,
               },

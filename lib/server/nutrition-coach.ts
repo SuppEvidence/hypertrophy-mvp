@@ -1,3 +1,5 @@
+import { createFollowUp } from "@/lib/coaching/decision-follow-up";
+import { helsinkiDate as followUpToday } from "@/lib/coaching/weekly-coach-calendar";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -299,6 +301,14 @@ export async function runNutritionAction(userId: string, raw: unknown) {
           where: { userId },
           data: { draft: Prisma.DbNull },
         });
+        if (draft) await tx.nutritionEvent.create({ data: { userId, kind: "DISMISSED", details: json({
+          summary: draft.proposal.changes.map(c => c.instruction).join("; ") || draft.proposal.assessment,
+          decision: input.followUp ?? {},
+          followUp: input.defer ? createFollowUp(input.followUp ?? {}, followUpToday(), {
+            days: draft.proposal.reviewAfterDays, expected: "Revisit whether the nutrition or phase change is still appropriate.",
+            mode: "DEFERRED", evidence: ["Bodyweight and waist", "Adherence and appetite", "Performance"],
+          }) : null,
+        }) } });
       } else if (input.operation === "ACCEPT") {
         if (!draft) throw new Error("Nutrition: generate a proposal first.");
         if (
@@ -311,6 +321,10 @@ export async function runNutritionAction(userId: string, raw: unknown) {
         const next = applyChanges(baseline, draft.proposal);
         const now = new Date();
         const today = new Date(`${now.toISOString().slice(0, 10)}T00:00:00Z`);
+        const followUp = createFollowUp(input.followUp ?? {}, followUpToday(now), {
+          days: draft.proposal.reviewAfterDays, expected: draft.proposal.reviewCriteria.slice(0, 700),
+          evidence: ["Bodyweight and waist", "Adherence and appetite", "Performance"],
+        });
         let phaseApplied = false;
         if (input.applyPhase && draft.proposal.phase) {
           await tx.energyPhase.upsert({
@@ -339,13 +353,10 @@ export async function runNutritionAction(userId: string, raw: unknown) {
                 ? today.toISOString().slice(0, 10)
                 : null,
               trainingHandoff: `${draft.proposal.phase && !phaseApplied ? "Proposed phase was not accepted; retain the declared phase. " : ""}${draft.proposal.trainingHandoff}`,
-              reviewDueOn: new Date(
-                now.getTime() + draft.proposal.reviewAfterDays * 86400000,
-              )
-                .toISOString()
-                .slice(0, 10),
+              followUp,
+              reviewDueOn: followUp.dueOn,
               reviewedAt: draft.reviewedAt,
-              reviewCriteria: draft.proposal.reviewCriteria,
+              reviewCriteria: followUp.expected,
             }),
           },
         });

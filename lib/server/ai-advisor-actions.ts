@@ -68,7 +68,7 @@ export async function generateAdvisorMesocycleRecommendationAction(formData: For
 export async function selectAdvisorProgrammingDecisionAction(formData: FormData) {
   try {
     await selectProgrammingDecisionAction(formData);
-    revalidatePath("/ai-analysis/volume");
+    for (const path of ["/ai-analysis/volume", "/dashboard", "/plan/follow-ups"]) revalidatePath(path);
   } catch (error) {
     redirect(
       `/ai-analysis/volume?error=${encodeURIComponent(
