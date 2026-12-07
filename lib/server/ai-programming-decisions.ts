@@ -1,5 +1,7 @@
 "use server";
 
+import { createFollowUp, followUpFromForm, volumeFollowUpExpectation, followUpSchema } from "@/lib/coaching/decision-follow-up";
+import { helsinkiDate as followUpToday } from "@/lib/coaching/weekly-coach-calendar";
 import { getLocalRecoveryContext } from "./local-recovery";
 
 import { refreshT3Option, readAppliedOption, type RefreshedT3Option } from "@/lib/coaching/t3-decision-refresh";
@@ -733,6 +735,12 @@ async function buildProgrammingContext(userId: string) {
     select: { stage: true, decidedAt: true, outcome: true, sourceDecision: { select: { targetMuscleId: true } } },
   });
 
+  const userOutcomes = await prisma.coachingIntervention.findMany({
+    where: { userId, programId, stage: "T3_VOLUME", OR: ["KEEP", "ADJUST", "REVERT"].map(outcome => ({ proposal: { path: ["followUp", "outcome"], equals: outcome } })) },
+    orderBy: { updatedAt: "desc" }, take: 8,
+    select: { proposal: true, sourceDecision: { select: { targetMuscleId: true } } },
+  });
+
   const targetByMuscle = new Map(
     currentMuscleVolumes.map((row) => [
       row.muscleId,
@@ -824,8 +832,13 @@ async function buildProgrammingContext(userId: string) {
         targetMuscleId: row.sourceDecision?.targetMuscleId ?? null,
         observation: row.outcome,
       })),
+      userRecordedTrialOutcomes: userOutcomes.flatMap(row => {
+        const parsed = followUpSchema.safeParse(row.proposal && typeof row.proposal === "object" && !Array.isArray(row.proposal) ? row.proposal.followUp : null);
+        return parsed.success && parsed.data.mode === "TRIAL" ? [{ muscleId: row.sourceDecision?.targetMuscleId,
+          outcome: parsed.data.outcome, observation: parsed.data.outcomeNote }] : [];
+      }),
       decisionMemoryGuidance:
-        "Past selections are contextual preferences. Follow-ups record completed dose, symptoms or target attainment, NOT a causal hypertrophy benefit. Compare later raw exercise evidence and Metrics with selection dates cautiously.",
+        "Past selections are contextual and do not establish lasting preferences. Treat user-recorded outcomes as self-reports, not proof of causation. Follow-ups record completed dose, symptoms or target attainment, NOT a causal hypertrophy benefit. Compare later raw exercise evidence and Metrics with selection dates cautiously.",
     },
     validation: {
       painOpportunityEvidence,
@@ -1299,7 +1312,10 @@ export async function selectProgrammingDecisionAction(formData: FormData) {
   const prisma = getUserExercisePrisma(userId);
   const decisionId = String(formData.get("decisionId") ?? "");
   const selectionKey = String(formData.get("selectionKey") ?? "");
-  const selectionReason = String(formData.get("selectionReason") ?? "").trim();
+  const followUpInput = followUpFromForm(formData);
+  const defer = formData.get("defer") === "yes";
+  if (defer && selectionKey !== "KEEP_AS_IS") throw new Error("Defer without applying a change.");
+  const selectionReason = [followUpInput.reason, followUpInput.note, String(formData.get("selectionReason") ?? "").trim()].filter(Boolean).join(" · ").slice(0, 700);
 
   if (!decisionId) throw new Error("Missing AI programming decision id.");
   if (!selectionKey) throw new Error("Missing AI programming selection.");
@@ -1465,11 +1481,17 @@ export async function selectProgrammingDecisionAction(formData: FormData) {
     });
     if (claimed.count !== 1) throw new Error("This T3 decision was already handled.");
 
+    const followUp = selectedOption || defer ? createFollowUp(followUpInput, followUpToday(selectedAt), {
+      days: 14, mode: defer ? "DEFERRED" : "TRIAL",
+      expected: defer ? "Revisit whether a volume change is still appropriate." :
+        volumeFollowUpExpectation(selectedOption?.expectedBenefit),
+      evidence: ["Performance", "Local symptoms", "Completed training"],
+    }) : null;
     await tx.coachingIntervention.create({ data: {
       userId, programId: activeBlock.programId, mesocycleId: decision.mesocycleId,
       sourceDecisionId: decision.id, stage: "T3_VOLUME",
       status: selectedOption || coveredOption ? "ACCEPTED" : "DECLINED", decidedAt: selectedAt,
-      proposal: { selectedOptionKey: selectionKey, selectedOption: selectedOption ?? coveredOption ?? null, coveredDose,
+      proposal: { followUp, selectedOptionKey: selectionKey, selectedOption: selectedOption ?? coveredOption ?? null, coveredDose,
         appliedPreview: appliedPreview ?? null } as unknown as Prisma.InputJsonValue,
       baseline: { muscle: snapshot.muscle ?? null, assessment: assessment.success ? assessment.data : null,
         bodyCompositionContext: snapshot.bodyCompositionContext ?? null } as unknown as Prisma.InputJsonValue,

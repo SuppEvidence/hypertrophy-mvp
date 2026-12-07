@@ -1,4 +1,6 @@
 "use client";
+import { DecisionFollowUpFields } from "@/components/coaching/DecisionFollowUpFields";
+import { followUpFromForm } from "@/lib/coaching/decision-follow-up";
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/Card";
@@ -579,25 +581,28 @@ export function NutritionCoach({ initial }: { initial: View }) {
                       ))}
                     </ul>
                   )}
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      disabled={view.evidenceChanged}
-                      onClick={() => run("ACCEPT", { applyPhase })}
-                    >
-                      Accept{" "}
-                      {applyPhase
-                        ? "adjustments & phase"
-                        : "diet adjustments only"}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => run("DISMISS")}
-                    >
-                      Dismiss proposal
-                    </Button>
-                  </div>
+                  <form key={draft.reviewedAt} onSubmit={(event) => {
+                    event.preventDefault();
+                    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+                    const choice = submitter?.value ?? "accept";
+                    let followUp;
+                    try { followUp = followUpFromForm(new FormData(event.currentTarget)); }
+                    catch { setError("Check the follow-up fields before saving."); return; }
+                    void run(choice === "accept" ? "ACCEPT" : "DISMISS", {
+                      applyPhase, followUp, defer: choice === "defer",
+                    });
+                  }}>
+                    <DecisionFollowUpFields expected={draft.proposal.reviewCriteria.slice(0, 700)}
+                      days={draft.proposal.reviewAfterDays}
+                      evidence={["Bodyweight and waist", "Adherence and appetite", "Performance"]} />
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="submit" value="accept" disabled={Boolean(pending) || view.evidenceChanged}>
+                        Accept {applyPhase ? "adjustments & phase" : "diet adjustments only"}
+                      </Button>
+                      <Button type="submit" value="decline" variant="ghost" disabled={Boolean(pending)}>Dismiss proposal</Button>
+                      <Button type="submit" value="defer" variant="ghost" disabled={Boolean(pending)}>Defer and remind me</Button>
+                    </div>
+                  </form>
                   <p className="text-xs text-slate-500">
                     Acceptance saves the proposal and review date without an AI
                     call. Without the checkbox, your current phase stays in
@@ -661,7 +666,7 @@ export function NutritionCoach({ initial }: { initial: View }) {
                       ? "Review accepted"
                       : e.kind === "CHECK_IN"
                         ? "Outcome check-in"
-                        : "Baseline saved"}
+                        : e.kind === "DISMISSED" ? "Proposal dismissed" : "Baseline saved"}
                     {typeof d.reviewDueOn === "string"
                       ? ` · review due ${d.reviewDueOn}`
                       : ""}

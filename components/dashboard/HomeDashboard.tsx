@@ -115,7 +115,7 @@ function Metric({
     </div>
   );
 }
-export function HomeDashboard({ data }: { data: HomeDashboardData }) {
+export function HomeDashboard({ data, followUps }: { data: HomeDashboardData; followUps?: React.ReactNode }) {
   const { hero, block, weekly, nutrition, physique } = data;
   const actions = [...data.actions].sort(
     (a, b) => Number(b.tone === "due") - Number(a.tone === "due"),
@@ -305,6 +305,7 @@ export function HomeDashboard({ data }: { data: HomeDashboardData }) {
         <Link prefetch={false} href="/metrics" className={`${quietLink} mt-2`}>Open measurements & recovery <ArrowRight size={14} aria-hidden="true" /></Link>
       </Card>
 
+      {followUps}
       {actions.length > 0 ? (
         <Card>
           <div className="mb-4 flex items-center gap-2">

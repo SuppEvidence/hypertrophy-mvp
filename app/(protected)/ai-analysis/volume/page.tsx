@@ -1,3 +1,5 @@
+import { volumeFollowUpExpectation } from "@/lib/coaching/decision-follow-up";
+import { DecisionFollowUpFields } from "@/components/coaching/DecisionFollowUpFields";
 import { ReviewProgress } from "@/components/coaching/ReviewProgress";
 import { PhaseRecommendation } from "@/components/coaching/PhaseRecommendation";
 import { Card } from "@/components/ui/Card";
@@ -347,6 +349,8 @@ export default async function VolumeRecommendationsPage({
                                 name="selectionKey"
                                 value={refreshed?.status === "SATISFIED" ? "KEEP_AS_IS" : option.optionKey}
                               />
+                              {refreshed?.status === "SATISFIED" ? <DecisionFollowUpFields /> :
+                                <DecisionFollowUpFields expected={volumeFollowUpExpectation(option.expectedBenefit)} evidence={["Performance", "Local symptoms", "Completed training"]} />}
                               <Button
                                 type="submit"
                                 variant="secondary"
@@ -405,6 +409,7 @@ export default async function VolumeRecommendationsPage({
                           name="selectionKey"
                           value="KEEP_AS_IS"
                         />
+                        <DecisionFollowUpFields expected="Revisit whether a volume change is still appropriate." evidence={["Performance", "Local symptoms", "Completed training"]} />
                         <Button
                           type="submit"
                           variant="secondary"
@@ -413,6 +418,7 @@ export default async function VolumeRecommendationsPage({
                         >
                           Keep current setup
                         </Button>
+                        <Button type="submit" name="defer" value="yes" variant="ghost">Defer and remind me</Button>
                       </form>
                     ) : null}
                   </div>

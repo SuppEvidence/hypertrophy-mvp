@@ -1,3 +1,4 @@
+import { followUpInput } from "@/lib/coaching/decision-follow-up";
 import { z } from "zod";
 export const macrosSchema = z.object({
   protein: z.number().min(0).max(500).nullable(),
@@ -96,6 +97,8 @@ export const actionSchema = z.object({
   report: reportSchema.optional(),
   message: z.string().trim().min(1).max(2000).optional(),
   applyPhase: z.boolean().optional(),
+  followUp: followUpInput.optional(),
+  defer: z.boolean().optional(),
 });
 
 /** Increment the current baseline exactly once. Unknown estimates stay unknown. */

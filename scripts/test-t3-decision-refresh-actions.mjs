@@ -207,6 +207,8 @@ forceRace = false;
 await api.selectProgrammingDecisionAction(
   form(api.t3PreviewEffectsSignature(refreshed[decision.id].OPTION_A.preview)),
 );
+assert.equal(lastIntervention.proposal.followUp.mode, "TRIAL");
+assert.ok(lastIntervention.proposal.followUp.evidence.includes("Performance"));
 assert.equal(optionState, "SELECTED");
 assert.equal(lastOutcome.appliedOption.deltaWeeklySets, -1);
 assert.equal(
