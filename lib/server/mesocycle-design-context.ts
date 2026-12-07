@@ -1,3 +1,4 @@
+import { isBodybuildingTarget } from "@/lib/muscles/bodybuilding-targets";
 import { getLocalRecoveryContext } from "./local-recovery";
 import { getNutritionTrainingContext } from "./nutrition-context";
 import "server-only";
@@ -78,7 +79,7 @@ export async function getDesignReferences(
       multiplier: Number(t.multiplier),
       isIntensifier: t.isIntensifier,
     })),
-    muscles: muscles.map((m) => ({
+    muscles: muscles.filter(isBodybuildingTarget).map((m) => ({
       id: m.id,
       name: m.name,
       slug: m.slug,

@@ -1,3 +1,4 @@
+import { isBodybuildingTarget, bodybuildingWorkloadWhere } from "../lib/muscles/bodybuilding-targets";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { muscleCatalog, resolveMuscleReference, accountingMuscle, muscleCatalogContext } from "../lib/muscles/catalog";
@@ -41,5 +42,12 @@ assert.ok(!visual.shape.regions.element.shape.muscleId.safeParse(muscles.find(m=
 assert.equal(muscleCatalogContext(muscles).find(m=>m.id===soleus.id)?.accountingMuscleId,calves.id);
 const sql=readFileSync('prisma/migrations/20261016060000_shared_muscle_model/migration.sql','utf8');
 assert.ok(!/DELETE FROM|UPDATE exercise|UPDATE workout|UPDATE mesocycle|DISABLE ROW LEVEL|CREATE POLICY|GRANT /i.test(sql));
-for (const file of ['lib/server/mesocycles.ts','lib/server/programs.ts']) assert.ok(readFileSync(file,'utf8').includes('accountingSlug: null'));
+assert.equal(bodybuildingWorkloadWhere.accountingSlug, null);
+assert.equal(bodybuildingWorkloadWhere.slug.not, "chest");
+for (const slug of ["jaw", "masseter", "pelvic-floor", "levator-ani", "diaphragm", "foot-interossei"]) {
+  const muscle = muscles.find(m => m.slug === slug)!;
+  assert.ok(muscle && !isBodybuildingTarget(muscle), slug);
+}
+for (const slug of ["neck", "rotator-cuff", "serratus-anterior", "vastus-lateralis", "soleus", "iliac-lats"])
+  assert.ok(isBodybuildingTarget(muscles.find(m => m.slug === slug)!), slug);
 console.log(`Shared model: ${muscles.length} references, exact aliases, bounded IDs, preserved profiles, group accounting and photo visibility passed.`);

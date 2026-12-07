@@ -1,3 +1,4 @@
+import { bodybuildingTargetWhere } from "@/lib/muscles/bodybuilding-targets";
 import "server-only";
 import { currentDesignIntent } from "./mesocycle-design-intent";
 import { classificationFromProfile } from "@/lib/coaching/exercise-classification";
@@ -45,7 +46,7 @@ export async function runExerciseMechanicsCoach(userId: string, exerciseId: stri
     const frames = input.frames ?? [];
     if (frames.length && frames.length < 4) throw new Error("Provide at least four frames across the movement.");
     if (frames.some((f, i) => i > 0 && f.seconds <= frames[i - 1].seconds)) throw new Error("Frames must have increasing timestamps.");
-    const muscles = await prisma.muscle.findMany({ select: { id: true, name: true, slug: true, accountingSlug: true, visualAssessable: true } });
+    const muscles = await prisma.muscle.findMany({ where: bodybuildingTargetWhere, select: { id: true, name: true, slug: true, accountingSlug: true, visualAssessable: true } });
     const history = await prisma.workoutSessionExercise.findMany({ where: { exerciseId, session: { userId, status: "COMPLETED" } },
       orderBy: { session: { performedAt: "desc" } }, take: 6,
       select: { painFlag: true, session: { select: { performedAt: true } }, sets: { where: { isCompleted: true },
