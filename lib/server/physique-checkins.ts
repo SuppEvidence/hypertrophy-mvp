@@ -1,3 +1,4 @@
+import { bodybuildingTargetWhere } from "@/lib/muscles/bodybuilding-targets";
 import { helsinkiDate, helsinkiMidnight } from "@/lib/coaching/weekly-coach-calendar";
 import { getNutritionTrainingContext } from "./nutrition-context";
 
@@ -136,7 +137,7 @@ export async function analyzePhysiqueCheckin(userId: string,id: string,revision:
   if (!row.photos.length) throw new Error("Add at least one photo before analysis.");
   const [settings,phases,candidates,muscles] = await Promise.all([getPhysiqueSettings(userId),prisma.energyPhase.findMany({where:{userId}}),
     prisma.physiqueCheckin.findMany({where:{userId,takenOn:{lt:row.takenOn},photos:{some:{}}},include:physiqueInclude,orderBy:{takenOn:"desc"},take:120}),
-    prisma.muscle.findMany({select:{id:true,name:true,slug:true,accountingSlug:true,visualAssessable:true}})]);
+    prisma.muscle.findMany({where:bodybuildingTargetWhere,select:{id:true,name:true,slug:true,accountingSlug:true,visualAssessable:true}})]);
   const responseSchema = visualAssessmentSchemaForCatalog(muscles.filter(m => m.visualAssessable).map(m => m.id), muscles.filter(m => m.visualAssessable && !m.accountingSlug && m.slug !== "chest").map(m => m.id));
   const phase = interpretEnergyPhase(phases,row.takenOn);
   const comparison = comparisonId === null ? null : comparisonId ? candidates.find(r=>r.id===comparisonId) : suggestComparison(row,candidates,photoIntervalDays(phase?.phase??null,settings));

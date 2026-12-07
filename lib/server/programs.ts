@@ -1,5 +1,7 @@
 "use server";
 
+import { bodybuildingWorkloadWhere } from "@/lib/muscles/bodybuilding-targets";
+
 import type { ProgramPhase, ProgramType, RotationStyle, VolumeWindowType } from "@/lib/types/domain";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -48,7 +50,7 @@ export async function getProgramForEdit(programId: string) {
 export async function getProgramFormReferenceData() {
   const userId = await requireUserId();
   const [muscles, defaultSecondaryContribution] = await Promise.all([
-    prisma.muscle.findMany({ where: { accountingSlug: null, slug: { not: "chest" } }, orderBy: { sortOrder: "asc" } }),
+    prisma.muscle.findMany({ where: bodybuildingWorkloadWhere, orderBy: { sortOrder: "asc" } }),
     getDefaultSecondaryContribution(userId),
   ]);
   return { muscles, defaultSecondaryContribution };
