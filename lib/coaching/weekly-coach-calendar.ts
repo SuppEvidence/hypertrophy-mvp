@@ -40,12 +40,12 @@ export function resolvePlannerWeek(requested?: string, now = new Date(), current
     prescriptionAsOf: selected !== options.current ? new Date(`${selected}T12:00:00Z`) : now };
 }
 
-function helsinkiMidnight(date: string) {
-  const noon = new Date(`${date}T12:00:00Z`);
-  const zone = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Helsinki", timeZoneName: "shortOffset" })
-    .formatToParts(noon).find((part) => part.type === "timeZoneName")?.value ?? "GMT+2";
-  const match = /^GMT([+-])(\d{1,2})(?::(\d{2}))?$/.exec(zone);
-  if (!match) throw new Error("Cannot determine Helsinki calendar offset.");
-  const minutes = (Number(match[2]) * 60 + Number(match[3] ?? 0)) * (match[1] === "+" ? 1 : -1);
-  return new Date(Date.parse(`${date}T00:00:00Z`) - minutes * 60_000);
+export function helsinkiMidnight(date: string) {
+  const utc = Date.parse(`${date}T00:00:00Z`);
+  const offsets = [2, 3];
+  for (const hours of offsets) {
+    const candidate = new Date(utc - hours * 3_600_000);
+    if (helsinkiDate(candidate) === date && helsinkiDate(new Date(+candidate - 1)) !== date) return candidate;
+  }
+  throw new Error("Cannot determine Helsinki calendar midnight.");
 }

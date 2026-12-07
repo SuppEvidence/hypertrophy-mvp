@@ -860,8 +860,8 @@ export async function finishWorkout(sessionId: string, formData: FormData) {
   if (!session) redirect("/log");
   const input = finishWorkoutSchema.parse({ notes: formData.get("notes") ?? "" });
 
-  await prisma.workoutSession.update({
-    where: { id: session.id },
+  const changed = await prisma.workoutSession.updateMany({
+    where: { id: session.id, userId, status: "DRAFT" },
     data: {
       status: "COMPLETED",
       completedAt: new Date(),
@@ -874,6 +874,7 @@ export async function finishWorkout(sessionId: string, formData: FormData) {
     },
   });
 
+  if (!changed.count) redirect(`/log?sessionId=${session.id}`);
   after(async () => {
     await runAutomaticPostWorkoutCoaching(session.id, userId);
   });

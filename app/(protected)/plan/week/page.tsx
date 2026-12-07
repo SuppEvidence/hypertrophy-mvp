@@ -40,6 +40,7 @@ export default async function WeeklyCoachPage({ searchParams }: { searchParams: 
         </div> : null}
         {!view.canGenerate ? <p className="text-sm text-amber-200">Finish the current draft or use the approved weekly plan to mark a missed workout. Started weekly occurrences remain fixed.</p> : (
           <form action={generateWeeklyCoachAction} className="space-y-3">
+            <input type="hidden" name="proposalVersion" value={view.proposalVersion} />
             <input type="hidden" name="weekStart" value={view.weekStart} />
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
               {weekdays.map((name, index) => {
@@ -131,6 +132,7 @@ export default async function WeeklyCoachPage({ searchParams }: { searchParams: 
                     options={view.editSetTypes} /> : null}
                   {issue ? <><p className="mt-1 text-amber-200">{issue.kind === "AVOID" ? "Marked Avoid in your coaching profile. You can accept it for this week or replace it." : "Inactive, archived, or absent from your exercise catalog. Choose a replacement before approval."}</p>
                     <form action={replaceWeeklyPlanExerciseAction} className="mt-2 flex flex-wrap items-end gap-2">
+                      <input type="hidden" name="proposalVersion" value={view.proposalVersion} />
                       <input type="hidden" name="weekStart" value={view.weekStart} /><input type="hidden" name="planId" value={view.recordId ?? ""} /><input type="hidden" name="occurrenceId" value={day.id} />
                       <input type="hidden" name="sourceSlotId" value={item.sourceSlotId} />
                       <label className="text-slate-300">Replacement exercise
@@ -154,6 +156,7 @@ export default async function WeeklyCoachPage({ searchParams }: { searchParams: 
           })}
         </div>
         {view.status === "PROPOSED" && view.canGenerate && !view.proposalStale ? <form action={approveWeeklyCoachAction}>
+            <input type="hidden" name="proposalVersion" value={view.proposalVersion} />
           <input type="hidden" name="weekStart" value={view.weekStart} /><input type="hidden" name="planId" value={view.recordId ?? ""} />
           {view.exerciseIssues.some((issue) => issue.kind === "AVOID") ? <label className="mb-3 flex items-center gap-2 text-sm text-amber-200">
             <input type="checkbox" name="acceptAvoided" required />I approve using the flagged Avoid exercise choices for this week.

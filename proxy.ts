@@ -72,7 +72,7 @@ export async function proxy(request: NextRequest) {
     if (error) {
       if (isInvalidRefreshToken(error)) {
         clearSupabaseAuthCookies(request, response);
-      } else {
+      } else if (error.name !== "AuthSessionMissingError") {
         console.error("Supabase auth error:", error);
       }
     } else {

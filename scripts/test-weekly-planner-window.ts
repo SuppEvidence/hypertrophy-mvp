@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { coachedWeek, plannerWeekOptions, resolvePlannerWeek } from "../lib/coaching/weekly-coach-calendar";
+import { coachedWeek, helsinkiMidnight, plannerWeekOptions, resolvePlannerWeek } from "../lib/coaching/weekly-coach-calendar";
 
 // Summer time: noon in Helsinki is 09:00 UTC.
 const before = new Date("2026-10-11T08:59:59Z");
@@ -49,3 +49,6 @@ assert.equal(resolvePlannerWeek("2026-10-19", friday, true).today, "2026-10-16")
 assert.throws(() => resolvePlannerWeek("2026-10-26", friday, true), "Completion opens only the immediately following week");
 assert.equal(coachedWeek(friday).weekStart, "2026-10-12", "Early planning never advances the logger");
 console.log("Early completion unlock and current-week logger isolation passed.");
+
+assert.equal(helsinkiMidnight("2026-03-29").toISOString(), "2026-03-28T22:00:00.000Z");
+assert.equal(helsinkiMidnight("2026-10-25").toISOString(), "2026-10-24T21:00:00.000Z");

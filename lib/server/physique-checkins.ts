@@ -1,3 +1,4 @@
+import { helsinkiDate, helsinkiMidnight } from "@/lib/coaching/weekly-coach-calendar";
 import { getNutritionTrainingContext } from "./nutrition-context";
 
 import { currentDesignIntent } from "./mesocycle-design-intent";
@@ -27,17 +28,18 @@ export async function getPhysiqueSettings(userId: string) {
 async function metricForDate(userId: string, metricId: string | null, takenOn: string) {
   if (!metricId) return null;
   const row = await prisma.metricLog.findFirst({ where: { id: idSchema.parse(metricId), userId, isDraft: false } });
-  if (!row || row.loggedAt.toISOString().slice(0,10) !== takenOn) throw new Error("Choose a completed metric log from the photo date, or leave measurements unlinked.");
+  if (!row || helsinkiDate(row.loggedAt) !== takenOn) throw new Error("Choose a completed metric log from the photo date, or leave measurements unlinked.");
   return row;
 }
 function settingsSignature(settings: unknown) { return createHash("sha256").update(JSON.stringify(settings)).digest("hex"); }
 export async function getPhysiquePageData(userId: string, date: string) {
   daySchema.parse(date);
+  const tomorrow = new Date(Date.parse(date) + 86_400_000).toISOString().slice(0, 10);
   const [settings, phases, recent, selected, metrics] = await Promise.all([
     getPhysiqueSettings(userId), prisma.energyPhase.findMany({ where: { userId }, orderBy: { startDate: "desc" } }),
     prisma.physiqueCheckin.findMany({ where: { userId }, include: physiqueInclude, orderBy: { takenOn: "desc" }, take: 120 }),
     prisma.physiqueCheckin.findUnique({ where: { userId_takenOn: { userId, takenOn: new Date(`${date}T00:00:00Z`) } }, include: physiqueInclude }),
-    prisma.metricLog.findMany({ where: { userId, isDraft: false, loggedAt: { gte: new Date(`${date}T00:00:00Z`), lt: new Date(new Date(`${date}T00:00:00Z`).getTime()+86400000) } }, orderBy: { loggedAt: "desc" } }),
+    prisma.metricLog.findMany({ where: { userId, isDraft: false, loggedAt: { gte: helsinkiMidnight(date), lt: helsinkiMidnight(tomorrow) } }, orderBy: { loggedAt: "desc" } }),
   ]);
   const rows = selected && !recent.some(r => r.id === selected.id) ? [selected,...recent] : recent;
   const phase = interpretEnergyPhase(phases);

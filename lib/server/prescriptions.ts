@@ -1,4 +1,5 @@
 "use server";
+import { coachedWeek } from "@/lib/coaching/weekly-coach-calendar";
 
 import { WeeklyWorkoutUnavailableError } from "@/lib/coaching/weekly-workout-error";
 import { designExcludedExerciseIds } from "@/lib/mesocycle-design/handoff";
@@ -11,7 +12,7 @@ import { activeExerciseWhere } from "@/lib/server/exercise-catalog-policy";
 
 import { volumeWindowDays } from "@/lib/programs/options";
 import { generateMesocyclePrescriptionWithQuickOverrides as generateMesocyclePrescription } from "@/lib/planning/mesocycleQuickOverrides";
-import { applyWeeklyMissedWorkoutPlan, endOfIsoWeek, parseStoredWeeklyPlan, startOfIsoWeek, toDateOnly } from "@/lib/templates/weeklyPlan";
+import { applyWeeklyMissedWorkoutPlan, parseStoredWeeklyPlan } from "@/lib/templates/weeklyPlan";
 import { applyWeeklyCoachOccurrence } from "@/lib/server/weekly-coach-prescription";
 import { readApprovedOccurrence } from "@/lib/server/weekly-coach-read";
 
@@ -60,8 +61,7 @@ export async function buildProgramPrescription(
   const approvedOccurrence = options?.weeklyOccurrenceId
     ? await readApprovedOccurrence(userId, programId, options.weeklyOccurrenceId) : null;
   const approvedExerciseIds = new Set(approvedOccurrence?.occurrence.items.map((item) => item.exerciseId) ?? []);
-  const weekStartDate = startOfIsoWeek();
-  const weekStart = toDateOnly(weekStartDate);
+  const { weekStart, start: weekStartDate, end: weekEndDate } = coachedWeek(options?.asOf);
   const [program, activeMesocycle, completedSessions, setTypes, rawMovementDefaults] = await Promise.all([
     prisma.program.findFirst({
       where: { id: programId, userId, isArchived: false },
@@ -98,7 +98,7 @@ export async function buildProgramPrescription(
             userId,
             programId,
             status: "COMPLETED",
-            performedAt: { gte: weekStartDate, lt: endOfIsoWeek(weekStartDate) },
+            performedAt: { gte: weekStartDate, lt: weekEndDate },
           },
           select: {
             templateId: true,
@@ -289,6 +289,7 @@ export async function buildProgramPrescription(
   const generated = generateMesocyclePrescription(generationInput);
   const occurrenceOverlay = options?.weeklyOccurrenceId ? await applyWeeklyCoachOccurrence({
     userId, programId, occurrenceId: options.weeklyOccurrenceId,
+    approvedOccurrence,
     mesocycleId: activeMesocycle?.id ?? null, items: generated.items,
     movementDefaults: generationInput.movementDefaults ?? [],
     setTypes: generationInput.setTypes ?? [],

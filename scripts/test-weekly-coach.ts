@@ -1,3 +1,4 @@
+import { WeeklyCoachPlanSchema } from "../lib/coaching/weekly-coach-policy";
 import assert from "node:assert/strict";
 import { consolidateWeeklyExercises, validateWeeklyCoachPlan, weeklyExerciseIssues, type WeeklyCoachPlan } from "../lib/coaching/weekly-coach-policy";
 import { reallocateMissedWeeklyWork } from "../lib/coaching/weekly-coach-runtime";
@@ -162,6 +163,13 @@ const carried = reallocateMissedWeeklyWork(withoutMovement, [a], [], new Map([[e
 assert.equal(carried.unallocatedSets, 0);
 assert.equal(carried.workouts[1].items[1].sets, 3);
 assert.equal(carried.workouts[1].items[1].sourceSlotId, `exercise:${exercise}`);
+const maxReason = { ...withoutMovement, workouts: withoutMovement.workouts.map((workout, index) =>
+  index === 0 ? { ...workout, items: workout.items.map((item) => ({ ...item, reason: "a".repeat(240) })) } : workout) };
+const redistributedMaxReason = reallocateMissedWeeklyWork(maxReason, [a], [], new Map([[exercise, "quads"], [b, "chest"]]), new Set([type]));
+assert(WeeklyCoachPlanSchema.safeParse({ ...maxReason, workouts: redistributedMaxReason.workouts }).success);
+const pastRecipient = reallocateMissedWeeklyWork(plan, [a], [], new Map([[exercise, "quads"]]), new Set([type]), [], plan.workouts[2].date);
+assert.equal(pastRecipient.workouts[1].items[0].sets, plan.workouts[1].items[0].sets);
+assert.equal(pastRecipient.workouts[2].items[0].sets, 6);
 console.log("Weekly occurrence validation and missed-workout redistribution passed.");
 
 const afterTravel = carryForwardWeek({ previous: plan, weekStart: "2026-10-05",
