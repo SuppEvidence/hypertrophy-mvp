@@ -1,3 +1,5 @@
+import { NutritionTrialReview } from "@/components/nutrition/NutritionTrialReview";
+export const maxDuration = 120;
 import Link from "next/link";
 import { requireUserId } from "@/lib/auth/user";
 import { prisma } from "@/lib/db/prisma";
@@ -67,6 +69,8 @@ export default async function FollowUpsPage({ searchParams }: { searchParams: Pr
       {row.followUp.mode === "TRIAL" && row.followUp.dueOn <= today &&
         <ul className="list-disc space-y-1 pl-5 text-xs text-slate-300">{(await evidenceFor(userId, row)).map(line => <li key={line}>{line}</li>)}</ul>}
       <Link prefetch={false} href={row.href} className="text-sm text-orange-300">Open {row.source === "VOLUME" ? "Volume Coach" : "Nutrition & Phase"} for a review or plan changes</Link>
+      {row.source === "NUTRITION" && row.followUp.mode === "TRIAL" &&
+        <NutritionTrialReview id={row.id} acceptedOn={helsinkiDate(row.from)} today={today} saved={row.adherence} review={row.review} />}
       <form action={recordDecisionOutcome} className="space-y-2">
         <input type="hidden" name="id" value={row.id} /><input type="hidden" name="source" value={row.source} />
         <input type="hidden" name="dueOn" value={row.followUp.dueOn} />
