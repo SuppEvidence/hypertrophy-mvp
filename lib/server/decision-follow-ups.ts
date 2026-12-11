@@ -1,3 +1,4 @@
+import { trialAdherence, trialReview } from "@/lib/nutrition/trial-review";
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
@@ -44,7 +45,7 @@ export async function listDecisionFollowUps(userId: string, openOnly = false) {
       const phase = details.phaseApplied ? followUpObject(details.proposal).phase : null;
       return [{ id: row.id, source: "NUTRITION" as const, title: "Nutrition & phase",
         summary: [details.summary, typeof phase === "string" && `Phase: ${phase.toLowerCase()}`].filter(v => typeof v === "string").join(" · "),
-        followUp: result.data, from: row.createdAt, href: "/plan/nutrition" }];
+        followUp: result.data, from: row.createdAt, adherence: trialAdherence.safeParse(details.trialAdherence).data, review: trialReview.safeParse(details.trialReview).data, href: "/plan/nutrition" }];
     }),
   ].sort((a, b) => a.followUp.dueOn.localeCompare(b.followUp.dueOn));
 }
