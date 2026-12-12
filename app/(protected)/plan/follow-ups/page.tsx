@@ -50,7 +50,7 @@ async function evidenceFor(userId: string, row: Awaited<ReturnType<typeof listDe
   ].filter(Boolean) as string[];
 }
 
-export default async function FollowUpsPage({ searchParams }: { searchParams: Promise<{ changed?: string }> }) {
+export default async function FollowUpsPage({ searchParams }: { searchParams: Promise<{ changed?: string; dateError?: string; review?: string }> }) {
   const userId = await requireUserId();
   const [rows, query] = await Promise.all([listDecisionFollowUps(userId), searchParams]);
   const today = helsinkiDate();
@@ -59,18 +59,30 @@ export default async function FollowUpsPage({ searchParams }: { searchParams: Pr
   return <div className="space-y-4">
     <PageHeader title="Decision follow-ups" description="Review what happened after a coaching decision using your saved logs." />
     {query.changed && <p role="alert">This follow-up changed. Review the current version below.</p>}
+    {query.dateError && <p role="alert">Choose a reminder date from today through the next year.</p>}
     {!open.length && <Card>No open follow-ups.</Card>}
-    {await Promise.all(open.map(async row => <Card key={row.id} className="space-y-3">
+    {await Promise.all(open.map(async row => <Card key={row.id} id={`trial-${row.id}`} className="space-y-3">
       <div><p className="text-xs text-orange-300">{row.followUp.mode === "DEFERRED" ? "Deferred" : "Trial"} · {row.followUp.dueOn <= today ? "Due" : "Review"} {row.followUp.dueOn}</p>
       <h2 className="font-semibold">{row.title}</h2><p className="text-sm">{row.summary}</p></div>
       {(row.followUp.reason || row.followUp.note) && <p className="text-xs text-slate-400">{[row.followUp.reason, row.followUp.note].filter(Boolean).join(" · ")}</p>}
       <p className="text-sm"><strong>Review criteria:</strong> {row.followUp.expected}</p>
       <p className="text-xs text-slate-400">{row.followUp.evidence.join(" · ")}</p>
-      {row.followUp.mode === "TRIAL" && row.followUp.dueOn <= today &&
+      {row.followUp.mode === "TRIAL" && (row.followUp.dueOn <= today || query.review === row.id) &&
         <ul className="list-disc space-y-1 pl-5 text-xs text-slate-300">{(await evidenceFor(userId, row)).map(line => <li key={line}>{line}</li>)}</ul>}
       <Link prefetch={false} href={row.href} className="text-sm text-orange-300">Open {row.source === "VOLUME" ? "Volume Coach" : "Nutrition & Phase"} for a review or plan changes</Link>
       {row.source === "NUTRITION" && row.followUp.mode === "TRIAL" &&
         <NutritionTrialReview id={row.id} acceptedOn={helsinkiDate(row.from)} today={today} saved={row.adherence} review={row.review} />}
+      {row.followUp.mode === "TRIAL" && row.followUp.dueOn > today && query.review !== row.id &&
+        <Link prefetch={false} href={`/plan/follow-ups?review=${row.id}#trial-${row.id}`} className="block text-sm text-orange-300">Review now · show logged evidence</Link>}
+      <details className="rounded border border-slate-700 p-3 text-sm">
+        <summary className="cursor-pointer">Reschedule reminder</summary>
+        <form action={recordDecisionOutcome} className="mt-2 flex flex-wrap items-end gap-2">
+          <input type="hidden" name="id" value={row.id} /><input type="hidden" name="source" value={row.source} />
+          <input type="hidden" name="dueOn" value={row.followUp.dueOn} /><input type="hidden" name="action" value="RESCHEDULE" />
+          <label>Reminder date<input className="mt-1 block rounded border border-slate-700 bg-slate-950 p-2" name="newDate" type="date" min={today} defaultValue={row.followUp.dueOn < today ? today : row.followUp.dueOn} required /></label>
+          <Button type="submit" variant="secondary">Save date</Button>
+        </form>
+      </details>
       <form action={recordDecisionOutcome} className="space-y-2">
         <input type="hidden" name="id" value={row.id} /><input type="hidden" name="source" value={row.source} />
         <input type="hidden" name="dueOn" value={row.followUp.dueOn} />

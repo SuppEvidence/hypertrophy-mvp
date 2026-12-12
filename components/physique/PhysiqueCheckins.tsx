@@ -38,7 +38,20 @@ export function PhysiqueCheckins({initialDate}:{initialDate:string}){
   return <div className="space-y-5">
     <Card><div className="space-y-3"><h2 className="font-semibold text-slate-100">Photo check-ins and history</h2><p className="text-sm text-slate-400">Use the date the photos were taken. Add older photo sets to their existing measurement dates to build a visual history. Uploading does not run AI.</p>
       <label className="block text-sm text-slate-300">Photo date<input type="date" className={inputClass} value={date} disabled={!!busy} onChange={e=>{if(e.target.value)setDate(e.target.value);}} /></label>
-      <p className="text-xs text-slate-400">{data?.intervalDays?`Current phase: ${pretty(data.phase??"unknown")}. Photo interval: ${data.intervalDays/7} weeks. ${data.dueOn?`Next photo date: ${data.dueOn}.`:"Add a baseline to start the schedule."}`:"Choose your phase in Metrics and training experience below to set the photo schedule."}</p>
+      <p className="text-xs text-slate-400">{data?.intervalDays||data?.dueOn?`Current phase: ${pretty(data.phase??"unknown")}. ${data.intervalDays ? `Photo interval: ${data.intervalDays/7} weeks.` : ""} ${data.dueOn?`Next photo date: ${data.dueOn}.`:"Add a baseline to start the schedule."}`:"Choose your phase in Metrics and training experience below to set the photo schedule."}</p>
+      {data && <details className="rounded border border-slate-700 p-3 text-sm">
+        <summary className="cursor-pointer">Reschedule photo reminder{data.rescheduled ? " · custom date" : ""}</summary>
+        <p className="mt-2 text-xs text-slate-400">Take photos whenever you’re ready. The next reminder after a new capture returns to your usual cadence.</p>
+        <form key={data.dueOn ?? "default"} className="mt-2 flex flex-wrap items-end gap-2" onSubmit={event => {
+          event.preventDefault();
+          const dueOn = new FormData(event.currentTarget).get("reminderDate");
+          void act("Saving reminder…", () => request({operation:"REMINDER",data:{dueOn,anchor:data.reminderAnchor}}));
+        }}>
+          <label>Reminder date<input className={inputClass} name="reminderDate" type="date" min={data.today} defaultValue={data.dueOn && data.dueOn >= data.today ? data.dueOn : data.today} required disabled={!!busy} /></label>
+          <Button type="submit" disabled={!!busy}>Save date</Button>
+          {data.rescheduled && <Button type="button" variant="ghost" disabled={!!busy} onClick={() => act("Restoring cadence…", () => request({operation:"REMINDER",data:{dueOn:null,anchor:data.reminderAnchor}}))}>Restore usual cadence</Button>}
+        </form>
+      </details>}
       <p className="text-xs text-slate-500">Cadence uses photo dates, not upload dates. Shorter check-ins for training/recovery do not require new photos. Maintenance uses your adjustable interval.</p>
       <Link href="/metrics" className="text-sm text-orange-300">Open measurements and phase history</Link>
     </div></Card>

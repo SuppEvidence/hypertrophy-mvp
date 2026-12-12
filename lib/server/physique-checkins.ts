@@ -1,3 +1,5 @@
+import { photoReminder } from "@/lib/physique/reminder";
+import { dateAfter } from "@/lib/coaching/decision-follow-up";
 import { bodybuildingTargetWhere } from "@/lib/muscles/bodybuilding-targets";
 import { helsinkiDate, helsinkiMidnight } from "@/lib/coaching/weekly-coach-calendar";
 import { getNutritionTrainingContext } from "./nutrition-context";
@@ -22,10 +24,28 @@ const BUCKET = "physique-checkins";
 const json = (x: unknown) => JSON.parse(JSON.stringify(x)) as Prisma.InputJsonValue;
 const idSchema = z.string().uuid();
 export async function getPhysiqueSettings(userId: string) {
-  const s = await prisma.userSettings.findUnique({ where: { userId } });
+  return settingsFromRow(await prisma.userSettings.findUnique({ where: { userId } }));
+}
+function settingsFromRow(s: { physiqueTrainingLevel: string; physiqueGainWeeks: number; physiqueMaintenanceWeeks: number; physiqueGoal: string | null } | null) {
   return physiqueSettingsSchema.parse({ trainingLevel: s?.physiqueTrainingLevel ?? "UNSPECIFIED", gainWeeks: s?.physiqueGainWeeks ?? 10,
     maintenanceWeeks: s?.physiqueMaintenanceWeeks ?? 6, goal: s?.physiqueGoal ?? "" });
 }
+const dayDate = (date: string) => new Date(`${date}T00:00:00Z`);
+async function latestPhotoDate(userId: string, today: string) {
+  return prisma.physiqueCheckin.findFirst({ where: { userId, takenOn: { lte: dayDate(today) }, photos: { some: {} } },
+    orderBy: { takenOn: "desc" }, select: { takenOn: true } });
+}
+export async function reschedulePhotoReminder(userId: string, raw: unknown) {
+  const input = z.object({ dueOn: daySchema.nullable(), anchor: daySchema.nullable() }).parse(raw);
+  const today = helsinkiDate();
+  if (input.dueOn && (input.dueOn < today || input.dueOn > dateAfter(today, 365))) throw new Error("Choose a reminder date from today through the next year.");
+  const latest = await latestPhotoDate(userId, today);
+  const anchor = latest?.takenOn.toISOString().slice(0, 10) ?? null;
+  if (anchor !== input.anchor) throw new Error("Photo schedule changed. Reload before rescheduling.");
+  const data = { physiqueReminderOn: input.dueOn ? dayDate(input.dueOn) : null, physiqueReminderAnchor: input.dueOn ? latest?.takenOn ?? null : null };
+  await prisma.userSettings.upsert({ where: { userId }, create: { userId, ...data }, update: data });
+}
+
 async function metricForDate(userId: string, metricId: string | null, takenOn: string) {
   if (!metricId) return null;
   const row = await prisma.metricLog.findFirst({ where: { id: idSchema.parse(metricId), userId, isDraft: false } });
@@ -36,19 +56,21 @@ function settingsSignature(settings: unknown) { return createHash("sha256").upda
 export async function getPhysiquePageData(userId: string, date: string) {
   daySchema.parse(date);
   const tomorrow = new Date(Date.parse(date) + 86_400_000).toISOString().slice(0, 10);
-  const [settings, phases, recent, selected, metrics] = await Promise.all([
-    getPhysiqueSettings(userId), prisma.energyPhase.findMany({ where: { userId }, orderBy: { startDate: "desc" } }),
+  const today = helsinkiDate();
+  const [settingsRow, phases, recent, selected, metrics, latest] = await Promise.all([
+    prisma.userSettings.findUnique({ where: { userId } }), prisma.energyPhase.findMany({ where: { userId }, orderBy: { startDate: "desc" } }),
     prisma.physiqueCheckin.findMany({ where: { userId }, include: physiqueInclude, orderBy: { takenOn: "desc" }, take: 120 }),
     prisma.physiqueCheckin.findUnique({ where: { userId_takenOn: { userId, takenOn: new Date(`${date}T00:00:00Z`) } }, include: physiqueInclude }),
     prisma.metricLog.findMany({ where: { userId, isDraft: false, loggedAt: { gte: helsinkiMidnight(date), lt: helsinkiMidnight(tomorrow) } }, orderBy: { loggedAt: "desc" } }),
+    latestPhotoDate(userId, today),
   ]);
   const rows = selected && !recent.some(r => r.id === selected.id) ? [selected,...recent] : recent;
-  const phase = interpretEnergyPhase(phases);
+  const settings = settingsFromRow(settingsRow);
+  const phase = interpretEnergyPhase(phases, dayDate(today));
   const intervalDays = photoIntervalDays(phase?.phase ?? null, settings);
-  // Backfills do not reset reminders: schedule from photo date, never analysis/upload date.
-  const latest = recent.find(r => r.photos.length && r.takenOn <= new Date());
-  const dueOn = latest && intervalDays ? new Date(latest.takenOn.getTime()+intervalDays*86400000).toISOString().slice(0,10) : null;
-  return { settings, phase: phase?.phase ?? null, intervalDays, dueOn,
+  const reminderAnchor = latest?.takenOn.toISOString().slice(0, 10) ?? null;
+  const reminder = photoReminder(reminderAnchor, intervalDays, settingsRow);
+  return { settings, phase: phase?.phase ?? null, intervalDays, today, reminderAnchor, ...reminder,
     metrics: metrics.map(m => ({ id: m.id, logType: m.logType, ...physiqueMetricSnapshot(m) })),
     checkins: rows.map(r => ({ id: r.id, takenOn: r.takenOn.toISOString().slice(0,10), notes: r.notes ?? "", revision: r.revision,
       metricLogId: r.metricLogId, measurements: physiqueMetricSnapshot(r.metricLog), signature: physiqueSignature(r),
