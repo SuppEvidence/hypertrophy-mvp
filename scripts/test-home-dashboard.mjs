@@ -219,7 +219,7 @@ const render = mod.require("react-dom/server").renderToStaticMarkup;
 const React = mod.require("react");
 const html = render(React.createElement(HomeDashboard, { data }));
 assert(html.includes("Nutrition &amp; phase"));
-assert(html.includes("For review"));
+assert(html.includes("Needs attention"));
 if (process.env.HOME_QA_DIR) {
   fs.mkdirSync(process.env.HOME_QA_DIR, { recursive: true });
   fs.writeFileSync(path.join(process.env.HOME_QA_DIR, "populated.html"), html);

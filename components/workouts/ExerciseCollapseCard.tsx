@@ -16,6 +16,7 @@ type Props = {
   title: string;
   exerciseName: string;
   plannedSets: number;
+  initiallyOpen: boolean;
   initialSets: Array<{ id: string; isCompleted: boolean }>;
   children: ReactNode;
 };
@@ -25,6 +26,7 @@ export function ExerciseCollapseCard({
   title,
   exerciseName,
   plannedSets,
+  initiallyOpen,
   initialSets,
   children,
 }: Props) {
@@ -33,13 +35,12 @@ export function ExerciseCollapseCard({
     [initialSets],
   );
   const completionState = useRef(initialState);
+  const card = useRef<HTMLElement>(null);
   const initialCompletedCount = Array.from(initialState.values()).filter(
     Boolean,
   ).length;
   const [completedCount, setCompletedCount] = useState(initialCompletedCount);
-  const [isOpen, setIsOpen] = useState(
-    !(initialSets.length > 0 && initialCompletedCount === initialSets.length),
-  );
+  const [isOpen, setIsOpen] = useState(initiallyOpen);
 
   useEffect(() => {
     completionState.current = new Map(
@@ -49,10 +50,8 @@ export function ExerciseCollapseCard({
       (set) => set.isCompleted,
     ).length;
     setCompletedCount(nextCompletedCount);
-    setIsOpen(
-      !(initialSets.length > 0 && nextCompletedCount === initialSets.length),
-    );
-  }, [exerciseId, initialSets]);
+    setIsOpen(initiallyOpen);
+  }, [exerciseId, initialSets, initiallyOpen]);
 
   useEffect(() => {
     const handleCompletion = (event: Event) => {
@@ -65,6 +64,10 @@ export function ExerciseCollapseCard({
       setCompletedCount(nextCompletedCount);
       if (values.length > 0 && nextCompletedCount === values.length) {
         setIsOpen(false);
+        let next = card.current?.nextElementSibling;
+        while (next && next.getAttribute("data-exercise-completed") !== "false") next = next.nextElementSibling;
+        const toggle = next?.querySelector<HTMLButtonElement>("button[data-exercise-toggle]");
+        if (toggle?.getAttribute("aria-expanded") === "false") toggle.click();
       }
     };
 
@@ -81,33 +84,34 @@ export function ExerciseCollapseCard({
 
   return (
     <section
-      className={`rounded-2xl border bg-slate-950 p-3 transition ${
-        allComplete ? "border-emerald-500/30" : "border-slate-800"
-      }`}
+      ref={card}
+      data-exercise-completed={allComplete}
+      className={`rounded-2xl border p-3 transition ${isOpen ? "border-slate-600 bg-slate-950" : "border-slate-800 bg-slate-950/35"}`}
     >
       <button
         type="button"
+        data-exercise-toggle
         onClick={() => setIsOpen((current) => !current)}
         aria-expanded={isOpen}
         aria-controls={`exercise-panel-${exerciseId}`}
-        className="flex w-full items-center justify-between gap-3 text-left"
+        className="flex min-h-11 w-full items-center justify-between gap-3 text-left"
       >
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             {allComplete ? (
-              <CheckCircle2 size={17} className="shrink-0 text-emerald-300" />
+              <CheckCircle2 size={17} className="shrink-0 text-slate-400" />
             ) : null}
-            <p className="break-words text-sm font-semibold text-slate-100">
+            <p className={`break-words font-semibold ${allComplete ? "text-slate-300" : "text-slate-50"} ${isOpen ? "text-lg" : "text-sm"}`}>
               {title}
             </p>
           </div>
-          <p className="mt-1 truncate text-xs text-slate-500">{exerciseName}</p>
+          <p className="mt-1 truncate text-xs text-slate-400">{exerciseName}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <span
             className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${
               allComplete
-                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+                ? "border-emerald-500/30 bg-slate-900 text-slate-300"
                 : "border-slate-800 bg-slate-900 text-slate-400"
             }`}
           >

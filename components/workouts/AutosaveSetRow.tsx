@@ -172,22 +172,6 @@ export function AutosaveSetRow({
     return () => window.clearInterval(interval);
   }, [startedAt, endedAt]);
 
-  const statusText =
-    status === "saving"
-      ? "Saving"
-      : status === "saved"
-        ? "Saved"
-        : status === "error"
-          ? "Save failed"
-          : "Autosave";
-
-  const statusClass =
-    status === "error"
-      ? "border-red-400/40 text-red-200"
-      : status === "saved"
-        ? "border-emerald-500/30 text-emerald-200"
-        : "border-slate-800 text-slate-500";
-
   const timerRunning = Boolean(startedAt && !endedAt);
 
   async function loadTrackingDetails() {
@@ -384,99 +368,50 @@ export function AutosaveSetRow({
   }
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-2">
+    <div className={`rounded-xl border p-3 ${status === "error" ? "border-rose-400/60 bg-rose-950/30" : isCompleted ? "border-slate-800 bg-slate-950/35" : "border-slate-700 bg-slate-900/80"}`}>
       {isCoachPrescription ? <p className="mb-2 rounded-lg bg-sky-950/40 px-2 py-1.5 text-xs text-sky-200">
         Coach target: {coachPrescription.suggestedLoad !== null ? `${coachPrescription.suggestedLoad} kg · ` : ""}
         {coachPrescription.minReps !== null ? `${coachPrescription.minReps}–${coachPrescription.maxReps} reps · ` : ""}
         {coachPrescription.targetRir !== null ? `${coachPrescription.targetRir} RIR` : ""}
       </p> : null}
-      <div className="grid grid-cols-3 gap-2 sm:grid-cols-[0.72fr_1fr_0.82fr_0.72fr_0.72fr]">
-        <div className="col-span-2 flex min-h-10 items-center gap-2 px-1 text-sm font-semibold text-slate-300 sm:col-span-1 sm:min-h-11">
-          <span>Set {set.setNumber}</span>
-          <span
-            className={`rounded-lg border px-2 py-1 text-[10px] font-semibold ${statusClass}`}
-          >
-            {statusText}
-          </span>
-        </div>
-
-        <label className="relative col-start-1 row-start-2 sm:col-start-2 sm:row-start-1">
-          <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold uppercase text-slate-600">
-            kg
-          </span>
-          <input
-            value={weight}
-            onChange={(event) => setWeight(event.target.value)}
-            type="number"
-            inputMode="decimal"
-            step="0.01"
-            min="0"
-            className={`${inputClass} px-2 pr-7 sm:px-3 sm:pr-8`}
-            aria-label={`Set ${set.setNumber} weight`}
-            placeholder="kg"
-          />
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <p className={`text-sm font-semibold ${isCompleted ? "text-slate-400" : "text-slate-200"}`}>Set {set.setNumber}</p>
+        <span aria-live={status === "error" ? "assertive" : "polite"} className={`text-xs ${status === "error" ? "font-semibold text-rose-200" : "text-slate-400"}`}>
+          {status === "error" ? "Save failed · edit to retry" : status === "saving" ? "Saving…" : isCompleted && status === "saved" ? "Saved" : ""}
+        </span>
+      </div>
+      <div className="grid grid-cols-[repeat(3,minmax(0,1fr))_auto] items-end gap-2">
+        <label className="block min-w-0">
+          <span className="mb-1 block text-xs font-medium text-slate-300">kg</span>
+          <input value={weight} onChange={(event) => setWeight(event.target.value)} type="number" inputMode="decimal" step="0.01" min="0"
+            className={`${inputClass} px-2 text-center font-semibold tabular-nums`} aria-label={`Set ${set.setNumber} weight`} />
         </label>
-
-        <label className="relative col-start-2 row-start-2 sm:col-start-3 sm:row-start-1">
-          <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-slate-600">
-            reps
-          </span>
-          <input
-            value={reps}
-            onChange={(event) => setReps(event.target.value)}
-            type="number"
-            inputMode="numeric"
-            min="0"
-            className={`${inputClass} px-2 pr-10 sm:px-3`}
-            aria-label={`Set ${set.setNumber} reps`}
-            placeholder="reps"
-          />
+        <label className="block min-w-0">
+          <span className="mb-1 block text-xs font-medium text-slate-300">Reps</span>
+          <input value={reps} onChange={(event) => setReps(event.target.value)} type="number" inputMode="numeric" min="0"
+            className={`${inputClass} px-2 text-center font-semibold tabular-nums`} aria-label={`Set ${set.setNumber} reps`} />
         </label>
-
-        <label className="relative col-start-3 row-start-2 sm:col-start-4 sm:row-start-1">
-          <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold uppercase text-slate-600">
-            RIR
-          </span>
-          <input
-            value={rir}
-            onChange={(event) => setRir(event.target.value)}
-            type="number"
-            inputMode="decimal"
-            step="0.5"
-            min="0"
-            max="10"
-            className={`${inputClass} px-2 pr-8 sm:px-3`}
-            aria-label={`Set ${set.setNumber} RIR`}
-            placeholder="RIR"
-          />
+        <label className="block min-w-0">
+          <span className="mb-1 block text-xs font-medium text-slate-300">RIR</span>
+          <input value={rir} onChange={(event) => setRir(event.target.value)} type="number" inputMode="decimal" step="0.5" min="0" max="10"
+            className={`${inputClass} px-2 text-center font-semibold tabular-nums`} aria-label={`Set ${set.setNumber} RIR`} />
         </label>
-
-        <label className="col-start-3 row-start-1 flex min-h-10 items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-950 px-2 text-xs font-semibold text-slate-300 sm:col-start-5 sm:min-h-11">
-          <input
-            checked={isCompleted}
-            onChange={(event) => setIsCompleted(event.target.checked)}
-            type="checkbox"
-            className="h-5 w-5"
-          />
-          Done
+        <label className={`relative flex min-h-12 cursor-pointer items-center justify-center gap-1 rounded-xl border px-2 text-xs font-bold focus-within:ring-2 focus-within:ring-orange-300 sm:px-3 ${isCompleted ? "border-slate-700 bg-slate-800 text-slate-200" : "border-orange-300 bg-orange-400 text-slate-950"}`}>
+          <input checked={isCompleted} onChange={(event) => setIsCompleted(event.target.checked)} type="checkbox" className="sr-only"
+            aria-label={`Set ${set.setNumber} done`} />
+          {isCompleted ? "✓ Done" : "Done"}
         </label>
       </div>
 
-      {set.setNumber === 1 ? (
-        <p className="mt-2 px-1 text-[11px] leading-4 text-slate-500">
-          Prefilled load/reps are reference data, not a target to beat. Keep the execution and intended effort first.
-        </p>
-      ) : null}
-
-      <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-950 p-2">
+      <div className="mt-2 flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => void handleTimer()}
           disabled={timerBusy}
-          className={`min-h-10 rounded-lg border px-3 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+          className={`min-h-11 rounded-lg border px-3 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
             timerRunning
               ? "border-rose-400/30 bg-rose-400/10 text-rose-200 hover:bg-rose-400/15"
-              : "border-orange-400/30 bg-orange-500/10 text-orange-200 hover:bg-orange-500/15"
+              : "border-slate-700 bg-slate-950 text-slate-200 hover:bg-slate-800"
           }`}
         >
           {timerBusy
@@ -496,7 +431,7 @@ export function AutosaveSetRow({
         <details onToggle={event => {
           if (event.currentTarget.open) void loadTrackingDetails();
         }}>
-          <summary className="cursor-pointer rounded-lg px-2 py-2 text-xs font-medium text-slate-400">
+          <summary className="cursor-pointer rounded-lg px-2 py-3 text-xs font-medium text-slate-300">
             Timing{filmed ? " · filmed" : ""}
           </summary>
           <label

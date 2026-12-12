@@ -3,7 +3,6 @@ import {
   ArrowRight,
   CalendarDays,
   Camera,
-  Check,
   ClipboardList,
   Dumbbell,
   Utensils,
@@ -115,9 +114,11 @@ function Metric({
     </div>
   );
 }
-export function HomeDashboard({ data, followUps }: { data: HomeDashboardData; followUps?: React.ReactNode }) {
+export function HomeDashboard({ data }: { data: HomeDashboardData }) {
   const { hero, block, weekly, nutrition, physique } = data;
-  const actions = [...data.actions].sort(
+  const actions = data.actions.filter(item =>
+    item.tone === "due" || ["weekly-draft", "nutrition-draft", "photo-draft", "volume"].includes(item.id)
+  ).sort(
     (a, b) => Number(b.tone === "due") - Number(a.tone === "due"),
   );
   const date = new Intl.DateTimeFormat("en-GB", {
@@ -147,127 +148,74 @@ export function HomeDashboard({ data, followUps }: { data: HomeDashboardData; fo
         </Link>
       </div>
 
-      <div className={`grid gap-4 ${block ? "xl:grid-cols-[1.35fr_1fr]" : ""}`}>
-        <Card className="relative flex flex-col justify-between overflow-hidden border-orange-400/15 bg-gradient-to-br from-slate-900 via-slate-900 to-orange-950/20">
-          <div
-            className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-orange-500/[0.07] blur-3xl"
-            aria-hidden="true"
-          />
-          <div className="relative">
-            <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-orange-300">
-              <Dumbbell size={15} aria-hidden="true" />
-              {hero.eyebrow}
-            </p>
-            <h2 className="mt-3 break-words text-2xl font-bold tracking-tight text-slate-50 sm:text-3xl">
-              {hero.title}
-            </h2>
-            <p className="mt-2 text-sm leading-6 text-slate-400">
-              {hero.detail}
-            </p>
-            <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2">
-              <Link
-                prefetch={false}
-                href={hero.href}
-                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-orange-500 px-4 py-3 text-sm font-bold text-white transition hover:bg-orange-400 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange-300"
-              >
-                {hero.action}
-                <ArrowRight size={16} aria-hidden="true" />
-              </Link>
-              {data.program && hero.kind !== "REVIEW" && (
-                <Link prefetch={false} href={weekly.href} className={quietLink}>
-                  Weekly plan
-                </Link>
-              )}
-              {!data.program && (
-                <Link prefetch={false} href="/programs" className={quietLink}>
-                  Existing programs
-                </Link>
-              )}
-            </div>
-          </div>
-        </Card>
-        {block && (
-          <Card className="flex flex-col justify-between">
-            <div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500">
-                  {block.status === "Current"
-                    ? "Current mesocycle"
-                    : `${block.status} mesocycle`}
-                </p>
-                <Status>
-                  {block.status === "Current"
-                    ? `Week ${block.currentWeek} of ${block.lengthWeeks}`
-                    : block.status}
-                </Status>
-              </div>
-              <h2 className="mt-3 break-words text-lg font-semibold text-slate-100">
-                {block.name}
-              </h2>
-              <p className="mt-1 text-xs text-slate-400">
-                {dateLabel(block.start)}–{dateLabel(block.end)} ·{" "}
-                {block.phaseLabel}
-              </p>
-              <div
-                role="progressbar"
-                aria-label="Mesocycle progress"
-                aria-valuenow={block.progress}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                className="mt-4 h-1.5 overflow-hidden rounded-full bg-slate-800"
-              >
-                <div
-                  className="h-full rounded-full bg-orange-400/80"
-                  style={{ width: `${block.progress}%` }}
-                />
-              </div>
-              {block.priorities.length > 0 ? (
-                <div className="mt-4">
-                  <p className="mb-2 text-xs text-slate-500">
-                    {block.status === "Current" ? "Current" : "Saved"} muscle
-                    priorities
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[...block.priorities]
-                      .sort(
-                        (a, b) =>
-                          Number(b.priority === "SPECIALIZE") -
-                          Number(a.priority === "SPECIALIZE"),
-                      )
-                      .slice(0, 4)
-                      .map((p) => (
-                        <span
-                          className={`${pill} ${p.priority === "SPECIALIZE" ? "border-orange-400/20 bg-orange-500/[0.08] text-orange-200" : "border-slate-700 text-slate-300"}`}
-                          key={p.name}
-                        >
-                          {p.name}
-                          {p.priority === "SPECIALIZE" ? " · High" : " · Grow"}
-                        </span>
-                      ))}
-                    {block.priorities.length > 4 && (
-                      <span className="px-2 py-1 text-xs text-slate-500">
-                        +{block.priorities.length - 4} more
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <p className="mt-4 text-sm text-slate-400">
-                  Set muscle priorities in the mesocycle planner.
-                </p>
-              )}
-            </div>
+      <Card className="relative flex flex-col justify-between overflow-hidden border-orange-400/15 bg-gradient-to-br from-slate-900 via-slate-900 to-orange-950/20">
+        <div
+          className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-orange-500/[0.07] blur-3xl"
+          aria-hidden="true"
+        />
+        <div className="relative">
+          <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-orange-300">
+            <Dumbbell size={15} aria-hidden="true" />
+            {hero.eyebrow}
+          </p>
+          <h2 className="mt-3 break-words text-2xl font-bold tracking-tight text-slate-50 sm:text-3xl">
+            {hero.title}
+          </h2>
+          <p className="mt-2 text-sm leading-6 text-slate-400">
+            {hero.detail}
+          </p>
+          <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2">
             <Link
               prefetch={false}
-              href={`/plan/blocks?tab=${block.status === "Completed" ? "history" : "current"}`}
-              className={`${quietLink} mt-3`}
+              href={hero.href}
+              className="inline-flex min-h-12 w-full items-center sm:w-auto justify-center gap-2 rounded-xl bg-orange-400 px-4 py-3 text-sm font-bold text-slate-950 transition hover:bg-orange-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange-300"
             >
-              Open mesocycle
-              <ArrowRight size={14} aria-hidden="true" />
+              {hero.action}
+              <ArrowRight size={16} aria-hidden="true" />
             </Link>
-          </Card>
-        )}
-      </div>
+            {!data.program && (
+              <Link prefetch={false} href="/programs" className={quietLink}>
+                Existing programs
+              </Link>
+            )}
+          </div>
+        </div>
+      </Card>
+
+
+      {actions.length > 0 ? (
+        <Card>
+          <div className="mb-4 flex items-center gap-2">
+            <ClipboardList
+              size={16}
+              className="text-slate-400"
+              aria-hidden="true"
+            />
+            <h2 className="text-sm font-semibold text-slate-100">Needs attention</h2>
+            <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-400">
+              {actions.length}
+            </span>
+          </div>
+          <ul className="divide-y divide-slate-800">
+            {actions.slice(0, 3).map((item) => (
+              <ReviewRow key={item.id} item={item} />
+            ))}
+          </ul>
+          {actions.length > 3 && (
+            <details className="mt-4 border-t border-slate-800 pt-3">
+              <summary className="cursor-pointer py-2 text-sm font-medium text-slate-400">
+                {actions.length - 3} more{" "}
+                {actions.length - 3 === 1 ? "item" : "items"}
+              </summary>
+              <ul className="mt-3 divide-y divide-slate-800">
+                {actions.slice(3).map((item) => (
+                  <ReviewRow key={item.id} item={item} />
+                ))}
+              </ul>
+            </details>
+          )}
+        </Card>
+      ) : null}
 
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-x-4">
@@ -305,44 +253,86 @@ export function HomeDashboard({ data, followUps }: { data: HomeDashboardData; fo
         <Link prefetch={false} href="/metrics" className={`${quietLink} mt-2`}>Open measurements & recovery <ArrowRight size={14} aria-hidden="true" /></Link>
       </Card>
 
-      {followUps}
-      {actions.length > 0 ? (
-        <Card>
-          <div className="mb-4 flex items-center gap-2">
-            <ClipboardList
-              size={16}
-              className="text-slate-400"
-              aria-hidden="true"
-            />
-            <h2 className="text-sm font-semibold text-slate-100">For review</h2>
-            <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-400">
-              {actions.length}
-            </span>
+      {block && (
+        <Card className="flex flex-col justify-between">
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500">
+                {block.status === "Current"
+                  ? "Current mesocycle"
+                  : `${block.status} mesocycle`}
+              </p>
+              <Status>
+                {block.status === "Current"
+                  ? `Week ${block.currentWeek} of ${block.lengthWeeks}`
+                  : block.status}
+              </Status>
+            </div>
+            <h2 className="mt-3 break-words text-lg font-semibold text-slate-100">
+              {block.name}
+            </h2>
+            <p className="mt-1 text-xs text-slate-400">
+              {dateLabel(block.start)}–{dateLabel(block.end)} ·{" "}
+              {block.phaseLabel}
+            </p>
+            <div
+              role="progressbar"
+              aria-label="Mesocycle progress"
+              aria-valuenow={block.progress}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className="mt-4 h-1.5 overflow-hidden rounded-full bg-slate-800"
+            >
+              <div
+                className="h-full rounded-full bg-orange-400/80"
+                style={{ width: `${block.progress}%` }}
+              />
+            </div>
+            {block.priorities.length > 0 ? (
+              <div className="mt-4">
+                <p className="mb-2 text-xs text-slate-500">
+                  {block.status === "Current" ? "Current" : "Saved"} muscle
+                  priorities
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {[...block.priorities]
+                    .sort(
+                      (a, b) =>
+                        Number(b.priority === "SPECIALIZE") -
+                        Number(a.priority === "SPECIALIZE"),
+                    )
+                    .slice(0, 4)
+                    .map((p) => (
+                      <span
+                        className={`${pill} ${p.priority === "SPECIALIZE" ? "border-orange-400/20 bg-orange-500/[0.08] text-orange-200" : "border-slate-700 text-slate-300"}`}
+                        key={p.name}
+                      >
+                        {p.name}
+                        {p.priority === "SPECIALIZE" ? " · High" : " · Grow"}
+                      </span>
+                    ))}
+                  {block.priorities.length > 4 && (
+                    <span className="px-2 py-1 text-xs text-slate-500">
+                      +{block.priorities.length - 4} more
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <p className="mt-4 text-sm text-slate-400">
+                Set muscle priorities in the mesocycle planner.
+              </p>
+            )}
           </div>
-          <ul className="divide-y divide-slate-800">
-            {actions.slice(0, 3).map((item) => (
-              <ReviewRow key={item.id} item={item} />
-            ))}
-          </ul>
-          {actions.length > 3 && (
-            <details className="mt-4 border-t border-slate-800 pt-3">
-              <summary className="cursor-pointer py-2 text-sm font-medium text-slate-400">
-                {actions.length - 3} more saved{" "}
-                {actions.length - 3 === 1 ? "follow-up" : "follow-ups"}
-              </summary>
-              <ul className="mt-3 divide-y divide-slate-800">
-                {actions.slice(3).map((item) => (
-                  <ReviewRow key={item.id} item={item} />
-                ))}
-              </ul>
-            </details>
-          )}
+          <Link
+            prefetch={false}
+            href={`/plan/blocks?tab=${block.status === "Completed" ? "history" : "current"}`}
+            className={`${quietLink} mt-3`}
+          >
+            Open mesocycle
+            <ArrowRight size={14} aria-hidden="true" />
+          </Link>
         </Card>
-      ) : (
-        <p className="flex items-center gap-2 px-1 text-xs text-slate-500">
-          <Check size={14} aria-hidden="true" />
-          No saved proposals or scheduled reviews waiting.
-        </p>
       )}
 
       <div className="grid gap-4 lg:grid-cols-2">

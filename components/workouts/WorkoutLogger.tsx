@@ -779,6 +779,7 @@ function EditableSessionBody({
   exerciseGuidance: Record<string, WorkoutExerciseGuidance>;
   summary: ReturnType<typeof buildWorkoutSummary> | null;
 }) {
+  const firstUnfinished = activeSession.exercises.find(item => !item.sets.length || item.sets.some(set => !set.isCompleted))?.id;
   return (
     <>
       <div className="space-y-4">
@@ -803,6 +804,7 @@ function EditableSessionBody({
               title={`${index + 1}. ${item.exercise.name}`}
               exerciseName={movementGroup.name}
               plannedSets={plannedSets}
+              initiallyOpen={item.id === firstUnfinished}
               initialSets={item.sets.map((set) => ({
                 id: set.id,
                 isCompleted: set.isCompleted,
@@ -810,11 +812,11 @@ function EditableSessionBody({
             >
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
-                  <span className="rounded-full border border-slate-700 px-2.5 py-1 text-slate-200">
-                    {formatRepRange(item)}
+                  <span className="text-sm font-semibold text-slate-100">
+                    Target: {formatRepRange(item)}
                   </span>
                   {reference?.source ? (
-                    <span>
+                    <span className="basis-full text-slate-300">
                       {reference.estimated ? "Recent reference" : "Last comparable set"}{" "}
                       <strong className="font-medium text-slate-200">
                         {fmt(reference.source.weight)} kg × {reference.source.reps}
@@ -832,20 +834,6 @@ function EditableSessionBody({
                     </span>
                   ) : null}
                 </div>
-                {(activeSession.status === "DRAFT" || oneOff) ? <OneOffAlternative
-                  sessionExerciseId={item.id} enabled={oneOff}
-                  editable={activeSession.status === "DRAFT" && !item.sets.some(set => set.isCompleted)}
-                  muscles={item.exercise.primaryMuscles.map(link => link.muscle.name)}
-                  secondaryMuscles={item.exercise.secondaryMuscles.map(link => link.muscle.name)}
-                  movement={movementGroup.name}
-                /> : null}
-                {!oneOff ? <ExerciseGuidance
-                  guidance={exerciseGuidance?.[item.exerciseId]}
-                  setupNotes={item.exercise.setupNotes}
-                  primaryMuscles={item.exercise.primaryMuscles.map(
-                    (link: MuscleNameLink) => link.muscle.name,
-                  )}
-                /> : null}
                 {activeSession.status === "DRAFT" && !oneOff ? (
                   <LiveWorkoutCoach
                     sessionId={activeSession.id}
@@ -911,6 +899,20 @@ function EditableSessionBody({
                     </Button>
                   </form>
                 </div>
+                {(activeSession.status === "DRAFT" || oneOff) ? <OneOffAlternative
+                  sessionExerciseId={item.id} enabled={oneOff}
+                  editable={activeSession.status === "DRAFT" && !item.sets.some(set => set.isCompleted)}
+                  muscles={item.exercise.primaryMuscles.map(link => link.muscle.name)}
+                  secondaryMuscles={item.exercise.secondaryMuscles.map(link => link.muscle.name)}
+                  movement={movementGroup.name}
+                /> : null}
+                {!oneOff ? <ExerciseGuidance
+                  guidance={exerciseGuidance?.[item.exerciseId]}
+                  setupNotes={item.exercise.setupNotes}
+                  primaryMuscles={item.exercise.primaryMuscles.map(
+                    (link: MuscleNameLink) => link.muscle.name,
+                  )}
+                /> : null}
                 <ExercisePainLogger sessionExerciseId={item.id} />
                 {oneOff ? <details className="rounded-xl border border-slate-800 p-3">
                   <summary className="cursor-pointer text-xs font-medium text-slate-400">Add an equipment or execution note</summary>

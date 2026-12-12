@@ -14,18 +14,6 @@ function formatNumber(
   return `${Number(value).toFixed(decimals).replace(/\.0$/, "")}${suffix}`;
 }
 
-function statusClass(status: string) {
-  if (status === "Below target")
-    return "border-amber-400/20 bg-amber-500/10 text-amber-200";
-  if (status === "Above target")
-    return "border-sky-400/20 bg-sky-500/10 text-sky-200";
-  if (status === "Excessive")
-    return "border-red-400/20 bg-red-500/10 text-red-200";
-  if (status === "On target")
-    return "border-emerald-400/20 bg-emerald-500/10 text-emerald-200";
-  return "border-slate-700 bg-slate-800/60 text-slate-300";
-}
-
 function QuickLink({
   href,
   title,
@@ -130,51 +118,43 @@ export default async function ProgressPage() {
           </Card>
 
           <Card>
-            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">
-              Volume by muscle
+            <h2 className="text-sm font-semibold text-slate-100">Volume by muscle</h2>
+            <p className="mt-1 text-sm text-slate-300">
+              Completed effective sets against the target for this rolling window.
             </p>
-            <p className="mt-1 text-sm text-slate-400">
-              Completed work in the selected reporting window.
-            </p>
-
             {dashboard.volumeRows.length > 0 ? (
-              <div className="mt-4 divide-y divide-white/[0.06]">
-                {dashboard.volumeRows.map((row) => (
-                  <div
-                    key={row.muscleId}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 py-3 first:pt-0 last:pb-0"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <p className="truncate font-medium text-slate-100">
-                          {row.muscleName}
+              <div className="mt-4">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 border-b border-slate-700 pb-2 text-xs font-medium text-slate-300">
+                  <span>Muscle</span><span>Effective / target</span>
+                </div>
+                <ul className="divide-y divide-slate-800">
+                  {dashboard.volumeRows.map(row => {
+                    const target = row.target && row.target > 0 ? row.target : null;
+                    const progress = target ? Math.max(0, Math.min(100, row.effective / target * 100)) : null;
+                    return <li key={row.muscleId} className="grid grid-cols-[minmax(0,1fr)_6.75rem] items-start gap-3 py-3 last:pb-0 sm:grid-cols-[minmax(0,1fr)_8rem]">
+                      <div className="min-w-0">
+                        <p className="break-words text-sm font-medium text-slate-100">
+                          {row.muscleName}{row.isPriority ? <span className="ml-2 text-xs font-normal text-orange-200">Priority</span> : null}
                         </p>
-                        {row.isPriority ? (
-                          <span className="rounded-full bg-orange-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-orange-300">
-                            Priority
-                          </span>
-                        ) : null}
+                        <p className="mt-1 text-xs text-slate-400">{formatNumber(row.direct)} direct sets</p>
                       </div>
-                      <p className="mt-1 text-xs text-slate-500">
-                        Completed {formatNumber(row.direct)} · Effective{" "}
-                        {formatNumber(row.effective)} · Target{" "}
-                        {formatNumber(row.target)}
-                      </p>
-                    </div>
-                    <span
-                      className={`self-center rounded-full border px-2 py-1 text-[10px] font-semibold uppercase tracking-wide ${statusClass(
-                        row.status,
-                      )}`}
-                    >
-                      {row.status}
-                    </span>
-                  </div>
-                ))}
+                      <div className="text-right">
+                        <p className="text-sm font-semibold tabular-nums text-slate-100">
+                          {formatNumber(row.effective)} <span className="font-normal text-slate-300">/ {formatNumber(target)}</span>
+                        </p>
+                        {progress !== null ? <div aria-hidden="true" className="my-1.5 h-1.5 overflow-hidden rounded-full bg-slate-700">
+                          <div className={`h-full rounded-full ${row.status === "Excessive" ? "bg-amber-300" : progress >= 100 ? "bg-emerald-400" : "bg-slate-400"}`} style={{ width: `${progress}%` }} />
+                        </div> : null}
+                        <p className={`text-xs ${row.status === "Excessive" ? "text-amber-200" : "text-slate-300"}`}>
+                          {target === null ? "No target" : row.status === "Below target" ? "Below target so far" : row.status}
+                        </p>
+                      </div>
+                    </li>;
+                  })}
+                </ul>
               </div>
             ) : (
-              <p className="mt-4 text-sm text-slate-400">
-                No completed workout volume in the selected window yet.
-              </p>
+              <p className="mt-4 text-sm text-slate-400">No completed workout volume in the selected window yet.</p>
             )}
           </Card>
 
