@@ -14,9 +14,12 @@ export async function recordDecisionOutcome(data: FormData) {
   const userId = await requireUserId();
   const id = z.uuid().parse(data.get("id"));
   const source = z.enum(["VOLUME", "NUTRITION"]).parse(data.get("source"));
-  const action = z.enum(["KEEP", "ADJUST", "REVERT", "EXTEND"]).parse(data.get("action"));
+  const action = z.enum(["KEEP", "ADJUST", "REVERT", "EXTEND", "RESCHEDULE"]).parse(data.get("action"));
   const outcomeNote = z.string().trim().max(700).parse(data.get("outcomeNote") ?? "");
   const days = action === "EXTEND" ? z.coerce.number().int().min(1).max(90).parse(data.get("days")) : 0;
+  const today = helsinkiDate();
+  const newDate = z.iso.date().safeParse(data.get("newDate"));
+  if (action === "RESCHEDULE" && (!newDate.success || newDate.data < today || newDate.data > dateAfter(today, 365))) redirect("/plan/follow-ups?dateError=1");
   const error = () => redirect("/plan/follow-ups?changed=1");
   const row = source === "VOLUME"
     ? await prisma.coachingIntervention.findFirst({ where: { id, userId, stage: "T3_VOLUME" }, select: { proposal: true } })
@@ -28,8 +31,9 @@ export async function recordDecisionOutcome(data: FormData) {
   if (!old.success || old.data.outcome || old.data.dueOn !== data.get("dueOn")) return error();
   const followUp = action === "EXTEND"
     ? { ...old.data, dueOn: dateAfter([old.data.dueOn, helsinkiDate()].sort()[1], days), outcomeNote }
+    : action === "RESCHEDULE" ? { ...old.data, dueOn: newDate.data! }
     : { ...old.data, outcome: action, outcomeNote };
-  const next = { ...payload, followUp, ...(source === "NUTRITION" && old.data.mode === "TRIAL" ? { reviewDueOn: action === "EXTEND" ? followUp.dueOn : null } : {}) } as Prisma.InputJsonValue;
+  const next = { ...payload, followUp, ...(source === "NUTRITION" && old.data.mode === "TRIAL" ? { reviewDueOn: action === "EXTEND" || action === "RESCHEDULE" ? followUp.dueOn : null } : {}) } as Prisma.InputJsonValue;
   const revision = { equals: raw as Prisma.InputJsonValue };
   const saved = source === "VOLUME"
     ? await prisma.coachingIntervention.updateMany({ where: { id, userId, proposal: revision }, data: { proposal: next } })

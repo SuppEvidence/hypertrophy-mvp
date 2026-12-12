@@ -1,3 +1,4 @@
+import { photoReminder } from "@/lib/physique/reminder";
 import "server-only";
 import { prisma } from "@/lib/db/prisma";
 import {
@@ -112,6 +113,8 @@ export async function getHomeDashboardData(userId: string, now = new Date()) {
         physiqueTrainingLevel: true,
         physiqueGainWeeks: true,
         physiqueMaintenanceWeeks: true,
+        physiqueReminderOn: true,
+        physiqueReminderAnchor: true,
       },
     }),
     prisma.mesocycleDesign.findFirst({
@@ -338,10 +341,7 @@ export async function getHomeDashboardData(userId: string, now = new Date()) {
   });
   const photoInterval = photoIntervalDays(phase?.phase ?? null, photoSettings);
   const photoTakenOn = latestPhoto?.takenOn.toISOString().slice(0, 10) ?? null;
-  const photoDueOn =
-    photoTakenOn && photoInterval
-      ? dayAfter(photoTakenOn, photoInterval)
-      : null;
+  const { dueOn: photoDueOn } = photoReminder(photoTakenOn, photoInterval, settings);
   const photoDraft = readVisualAssessment(latestPhoto?.analysisDraft);
   const photoHref = photoTakenOn
     ? `/physique?date=${photoTakenOn}`
@@ -433,7 +433,7 @@ export async function getHomeDashboardData(userId: string, now = new Date()) {
     add({
       id: "photo-due",
       title: "Photo check-in due",
-      detail: `Your current phase schedule points to ${dateLabel(photoDueOn)}.`,
+      detail: `Your photo reminder is set for ${dateLabel(photoDueOn)}.`,
       href: "/physique",
       label: "Open check-in",
       tone: "due",

@@ -164,6 +164,8 @@ model UserSettings {
   physiqueTrainingLevel        String @default("UNSPECIFIED") @map("physique_training_level")
   physiqueGainWeeks            Int @default(10) @map("physique_gain_weeks")
   physiqueMaintenanceWeeks     Int @default(6) @map("physique_maintenance_weeks")
+  physiqueReminderOn           DateTime? @db.Date @map("physique_reminder_on")
+  physiqueReminderAnchor       DateTime? @db.Date @map("physique_reminder_anchor")
   physiqueGoal                 String? @db.VarChar(1200) @map("physique_goal")
   metricVisibility             Json?         @map("metric_visibility")
   createdAt                    DateTime      @default(now()) @map("created_at")

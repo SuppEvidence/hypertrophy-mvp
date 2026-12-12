@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUserId } from "@/lib/auth/user";
 import { getPhysiquePageData, savePhysiqueSettings, savePhysiqueCheckin, uploadPhysiquePhoto, deletePhysiquePhoto,
-  analyzePhysiqueCheckin, reviewPhysiqueAnalysis } from "@/lib/server/physique-checkins";
+  analyzePhysiqueCheckin, reviewPhysiqueAnalysis, reschedulePhotoReminder } from "@/lib/server/physique-checkins";
 export const runtime="nodejs";
 export const maxDuration=300;
 function fail(error: unknown) {
@@ -28,16 +28,17 @@ export async function POST(request: NextRequest) {
       const file=form.get("photo");if(!(file instanceof File))throw new Error("Photo is missing.");
       await uploadPhysiquePhoto(userId,z.string().uuid().parse(form.get("id")),z.coerce.number().int().nonnegative().parse(form.get("revision")),String(form.get("view")),file);
     }else{
-      const input=z.object({operation:z.enum(["SAVE","SETTINGS","ANALYZE","ACCEPT","DISCARD","DELETE_PHOTO"]),
+      const input=z.object({operation:z.enum(["SAVE","SETTINGS","ANALYZE","ACCEPT","DISCARD","DELETE_PHOTO","REMINDER"]),
         id:z.string().uuid().optional(),revision:z.number().int().nonnegative().optional(),comparisonId:z.string().uuid().nullable().optional(),photoId:z.string().uuid().optional(),data:z.unknown().optional()}).parse(JSON.parse(Buffer.from(bytes).toString("utf8")));
       if(input.operation==="SAVE"){const result=await savePhysiqueCheckin(userId,input.data);revalidatePath("/physique");return NextResponse.json(result);}
       if(input.operation==="SETTINGS")await savePhysiqueSettings(userId,input.data);
+      else if(input.operation==="REMINDER")await reschedulePhotoReminder(userId,input.data);
       else{const id=z.string().uuid().parse(input.id);const revision=z.number().int().nonnegative().parse(input.revision);
         if(input.operation==="ANALYZE")await analyzePhysiqueCheckin(userId,id,revision,input.comparisonId);
         else if(input.operation==="DELETE_PHOTO")await deletePhysiquePhoto(userId,id,revision,z.string().uuid().parse(input.photoId));
         else await reviewPhysiqueAnalysis(userId,id,revision,input.operation==="ACCEPT");
       }
     }
-    revalidatePath("/physique");revalidatePath("/metrics");return NextResponse.json({ok:true});
+    revalidatePath("/physique");revalidatePath("/metrics");revalidatePath("/dashboard");return NextResponse.json({ok:true});
   }catch(error){return fail(error);}
 }
