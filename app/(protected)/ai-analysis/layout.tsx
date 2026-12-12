@@ -8,7 +8,7 @@ export default function AiAnalysisLayout({ children }: { children: ReactNode }) 
     <div className="space-y-4 sm:space-y-5">
       <PageHeader
         title="AI Advisor"
-        description="Workout interpretation, current-block volume decisions, and end-of-mesocycle planning in separate views."
+        description="Workout interpretation and current-block volume decisions."
       />
       <AiAdvisorTabs />
       {children}

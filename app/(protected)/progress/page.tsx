@@ -134,8 +134,7 @@ export default async function ProgressPage() {
               Volume by muscle
             </p>
             <p className="mt-1 text-sm text-slate-400">
-              Exact selected-window volume. Coach Signals may use schedule
-              tolerance separately.
+              Completed work in the selected reporting window.
             </p>
 
             {dashboard.volumeRows.length > 0 ? (

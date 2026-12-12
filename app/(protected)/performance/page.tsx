@@ -100,13 +100,13 @@ export default async function PerformancePage({ searchParams }: PageProps) {
             <Card>
               <div className="flex items-center gap-2 text-slate-100">
                 <Trophy size={18} />
-                <h2 className="font-semibold">Lifetime PR</h2>
+                <h2 className="font-semibold">Best in last 20 exposures</h2>
               </div>
-              {data.lifetimeBest ? (
+              {data.recentBest ? (
                 <div className="mt-3 text-sm text-slate-300">
-                  <p className="text-xl font-semibold text-slate-100">{formatNumber(data.lifetimeBest.e1rm, " kg")}</p>
-                  <p>{formatNumber(data.lifetimeBest.weight, " kg")} × {data.lifetimeBest.reps ?? "—"}</p>
-                  <p className="text-slate-500">{formatDate(data.lifetimeBest.performedAt)} · {data.lifetimeBest.programName}</p>
+                  <p className="text-xl font-semibold text-slate-100">{formatNumber(data.recentBest.e1rm, " kg")}</p>
+                  <p>{formatNumber(data.recentBest.weight, " kg")} × {data.recentBest.reps ?? "—"}</p>
+                  <p className="text-slate-500">{formatDate(data.recentBest.performedAt)} · {data.recentBest.programName}</p>
                 </div>
               ) : <p className="mt-2 text-sm text-slate-400">No completed weighted set yet.</p>}
             </Card>
@@ -114,7 +114,7 @@ export default async function PerformancePage({ searchParams }: PageProps) {
             <Card>
               <div className="flex items-center gap-2 text-slate-100">
                 <BarChart3 size={18} />
-                <h2 className="font-semibold">Program PR</h2>
+                <h2 className="font-semibold">Program best in recent history</h2>
               </div>
               {data.programBest ? (
                 <div className="mt-3 text-sm text-slate-300">
@@ -176,24 +176,6 @@ export default async function PerformancePage({ searchParams }: PageProps) {
             </div>
           </Card>
 
-          <Card>
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Comparable exercise context</p>
-            {data.comparable.length > 0 ? (
-              <div className="mt-3 space-y-2">
-                {data.comparable.map((item: any) => (
-                  <div key={item.exerciseName} className="rounded-2xl border border-slate-800 bg-slate-950/40 p-3 text-sm text-slate-300">
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="font-semibold text-slate-100">{item.exerciseName}</p>
-                      <p>{item.exposures} exposures</p>
-                    </div>
-                    <p className="mt-1 text-slate-400">Best e1RM: {formatNumber(item.bestE1rm, " kg")} · Latest {formatDate(item.latestExposureAt)}</p>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="mt-2 text-sm text-slate-400">No comparable completed exercises from the same movement group yet.</p>
-            )}
-          </Card>
         </>
       )}
     </div>

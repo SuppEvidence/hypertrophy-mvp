@@ -1,5 +1,7 @@
 "use server";
-import { isOneOffAlternative } from "@/lib/workouts/one-off-alternative";
+import { ONE_OFF_EQUIVALENT, isOneOffAlternative } from "@/lib/workouts/one-off-alternative";
+import { readPrescription } from "@/lib/coaching/workout-coach-policy";
+import { comparableLoad, type ComparableLoad, type HistoricalLoadSet } from "@/lib/workouts/comparable-load";
 import { autosaveWorkoutSetCore } from "@/lib/server/workout-set-autosave";
 
 import { getWorkoutExerciseGuidance } from "@/lib/server/workout-exercise-guidance";
@@ -45,101 +47,85 @@ function revalidateCompletedWorkoutViews() {
 
 
 
-function estimateE1rm(weight: number, reps: number) {
-  return weight * (1 + reps / 30);
-}
-
-function roundToAvailableIncrement(value: number, increment: unknown, anchor: number) {
-  const parsed = Number(increment);
-  const step = Number.isFinite(parsed) && parsed > 0 ? parsed : 0.5;
-  return Number((anchor + Math.round((value - anchor) / step) * step).toFixed(2));
-}
-
-type WeightSuggestion = {
-  suggestedWeight: number | null;
-  targetReps: number | null;
-  sourceE1rm: number | null;
-  sourceSet: string | null;
-};
-
 async function buildWeightSuggestionsForSession(
-  activeSession: Awaited<ReturnType<typeof getSessionForUser>>,
+  activeSession: NonNullable<Awaited<ReturnType<typeof getSessionForUser>>>,
   userId: string,
-): Promise<Record<string, WeightSuggestion>> {
+): Promise<Record<string, ComparableLoad>> {
+  if (activeSession.status !== "DRAFT") return {};
+  const items = activeSession.exercises.filter(item => !isOneOffAlternative(item.exerciseChoiceIntent) && item.sets.some(set => !set.isCompleted));
+  const exerciseIds = [...new Set(items.map(item => item.exerciseId))];
+  if (!exerciseIds.length) return {};
+
   const prisma = getUserExercisePrisma(userId);
-  if (!activeSession) return {};
-
-  const exerciseIds = Array.from(new Set(activeSession.exercises.filter(item => !isOneOffAlternative(item.exerciseChoiceIntent)).map((item) => item.exerciseId)));
-  if (exerciseIds.length === 0) return {};
-
-  const recentExposureLimit = Math.min(Math.max(exerciseIds.length * 16, 60), 240);
   const recentExposures = await prisma.workoutSessionExercise.findMany({
     where: {
-      exerciseId: { in: exerciseIds },
-      session: { userId, status: "COMPLETED", id: { not: activeSession.id } },
-      sets: { some: { isCompleted: true, weight: { not: null }, reps: { not: null } } },
+      exerciseId: { in: exerciseIds }, painFlag: false,
+      OR: [{ exerciseChoiceIntent: null }, { exerciseChoiceIntent: { not: ONE_OFF_EQUIVALENT } }],
+      session: { userId, status: "COMPLETED", performedAt: { lte: activeSession.performedAt } },
+      sets: { some: { isCompleted: true, weight: { not: null }, reps: { gt: 0 }, painFlag: false } },
     },
-    orderBy: { session: { performedAt: "desc" } },
-    take: recentExposureLimit,
+    orderBy: [{ session: { performedAt: "desc" } }, { sortOrder: "asc" }],
+    take: Math.min(Math.max(exerciseIds.length * 12, 48), 180),
     select: {
       exerciseId: true,
       sets: {
-        where: { isCompleted: true, weight: { not: null }, reps: { not: null } },
-        select: { weight: true, reps: true },
+        where: { isCompleted: true, weight: { not: null }, reps: { gt: 0 }, painFlag: false },
+        orderBy: { setNumber: "asc" },
+        select: { weight: true, reps: true, rir: true, intensifierDetails: true,
+          setType: { select: { id: true, name: true, isIntensifier: true } } },
       },
     },
   });
-
-  const bestByExercise = new Map<string, { e1rm: number; weight: number; reps: number }>();
-
+  const history = new Map<string, HistoricalLoadSet[]>();
   for (const exposure of recentExposures) {
+    const sets = history.get(exposure.exerciseId) ?? [];
     for (const set of exposure.sets) {
-      const weight = Number(set.weight);
-      const reps = set.reps;
-      if (!Number.isFinite(weight) || !reps || reps <= 0) continue;
-
-      const e1rm = estimateE1rm(weight, reps);
-      const current = bestByExercise.get(exposure.exerciseId);
-      if (!current || e1rm > current.e1rm) {
-        bestByExercise.set(exposure.exerciseId, { e1rm, weight, reps });
-      }
+      if ((set.intensifierDetails as { executionCompromised?: boolean } | null)?.executionCompromised || set.reps == null) continue;
+      sets.push({ weight: Number(set.weight), reps: set.reps, rir: set.rir === null ? null : Number(set.rir),
+        typeId: set.setType.id, typeName: set.setType.name, isIntensifier: set.setType.isIntensifier });
+    }
+    history.set(exposure.exerciseId, sets);
+  }
+  const suggestions: Record<string, ComparableLoad> = {};
+  for (const item of items) {
+    for (const set of item.sets) {
+      if (set.isCompleted) continue;
+      const prescription = readPrescription(set.prescription);
+      suggestions[set.id] = comparableLoad(history.get(item.exerciseId) ?? [], {
+        typeId: set.setTypeId, isIntensifier: set.setType.isIntensifier,
+        minReps: prescription.minReps ?? item.prescribedMinReps ?? item.templateExercise?.minReps ?? null,
+        maxReps: prescription.maxReps ?? item.prescribedMaxReps ?? item.templateExercise?.maxReps ?? null,
+        rir: prescription.targetRir, increment: Number(item.exercise.minimumWeightIncrement),
+      });
     }
   }
-
-  const suggestions: Record<string, WeightSuggestion> = {};
-
-  for (const item of activeSession.exercises) {
-    if (isOneOffAlternative(item.exerciseChoiceIntent)) continue;
-    const minReps = item.prescribedMinReps ?? item.templateExercise?.minReps ?? null;
-    const maxReps = item.prescribedMaxReps ?? item.templateExercise?.maxReps ?? null;
-    const targetReps = minReps && maxReps ? Math.round((minReps + maxReps) / 2) : maxReps ?? minReps ?? null;
-    const best = bestByExercise.get(item.exerciseId);
-
-    if (!best || !targetReps) {
-      suggestions[item.id] = {
-        suggestedWeight: null,
-        targetReps,
-        sourceE1rm: best?.e1rm ?? null,
-        sourceSet: best ? `${best.weight} × ${best.reps}` : null,
-      };
-      continue;
-    }
-
-    const estimatedWeight = best.e1rm / (1 + targetReps / 30);
-    suggestions[item.id] = {
-      suggestedWeight: roundToAvailableIncrement(estimatedWeight, item.exercise.minimumWeightIncrement, best.weight),
-      targetReps,
-      sourceE1rm: Number(best.e1rm.toFixed(1)),
-      sourceSet: `${best.weight} × ${best.reps}`,
-    };
-  }
-
   return suggestions;
+}
+
+async function loggerSetTypes(userId: string) {
+  return getUserExercisePrisma(userId).setType.findMany({
+    where: { isActive: true, OR: [{ userId: null }, { userId }] },
+    orderBy: [{ userId: "asc" }, { sortOrder: "asc" }, { name: "asc" }],
+    select: { id: true, name: true, multiplier: true, isIntensifier: true },
+  });
 }
 
 export async function getWorkoutLoggerData(params?: { programId?: string; templateId?: string; sessionId?: string; occurrenceId?: string; planSource?: string }) {
   const userId = await requireUserId();
   const prisma = getUserExercisePrisma(userId);
+
+  const requestedSession = params?.sessionId ? await getSessionForUser(params.sessionId, userId) : null;
+  if (requestedSession?.status === "DRAFT" || requestedSession?.status === "COMPLETED") {
+    const [setTypes, weightSuggestions, exerciseGuidance] = await Promise.all([
+      loggerSetTypes(userId),
+      buildWeightSuggestionsForSession(requestedSession, userId),
+      getWorkoutExerciseGuidance(userId, requestedSession.exercises.filter(item => !isOneOffAlternative(item.exerciseChoiceIntent)).map(item => item.exerciseId)),
+    ]);
+    return { activeSession: requestedSession, setTypes, weightSuggestions, exerciseGuidance,
+      programs: [], selectedProgram: null, templates: [], suggestedTemplate: null, selectedTemplate: null,
+      draftSessions: [], hasUnfinishedSession: requestedSession.status === "DRAFT", useProgramPrescription: false,
+      weeklyWorkoutUnavailable: false, selectedOccurrence: null, weeklySchedule: [], selectedTemplatePrescription: null };
+  }
 
   const programs = await prisma.program.findMany({
     where: { userId, isArchived: false },
@@ -162,24 +148,8 @@ export async function getWorkoutLoggerData(params?: { programId?: string; templa
   const selectedProgram =
     programs.find((program) => program.id === params?.programId) ?? programs.find((program) => program.isActive) ?? programs[0] ?? null;
 
-  const [templates, exercises, setTypes, draftSessions, requestedSession] = await Promise.all([
+  const [templates, draftSessions] = await Promise.all([
     selectedProgram ? ensureProgramTemplates(selectedProgram.id, userId, selectedProgram) : Promise.resolve([]),
-    prisma.exercise.findMany({
-      where: { ...activeExerciseWhere(userId) },
-      orderBy: [{ isSeed: "desc" }, { name: "asc" }],
-      select: {
-        id: true,
-        name: true,
-        setupNotes: true,
-        movementGroupId: true,
-        movementGroup: { select: { id: true, name: true } },
-      },
-    }),
-    prisma.setType.findMany({
-      where: { isActive: true, OR: [{ userId: null }, { userId }] },
-      orderBy: [{ userId: "asc" }, { sortOrder: "asc" }, { name: "asc" }],
-      select: { id: true, name: true, multiplier: true, isIntensifier: true },
-    }),
     prisma.workoutSession.findMany({
       where: { userId, status: "DRAFT" },
       orderBy: { updatedAt: "desc" },
@@ -191,7 +161,6 @@ export async function getWorkoutLoggerData(params?: { programId?: string; templa
         template: { select: { name: true } },
       },
     }),
-    params?.sessionId ? getSessionForUser(params.sessionId, userId) : Promise.resolve(null),
   ]);
 
   const coachedWeek = selectedProgram ? await readApprovedWeek(userId, selectedProgram.id) : null;
@@ -207,12 +176,10 @@ export async function getWorkoutLoggerData(params?: { programId?: string; templa
   const selectedOccurrence = !useProgramPrescription && selectedTemplate && (requestedOccurrence?.templateId === selectedTemplate.id ? requestedOccurrence :
     pendingWorkouts.find((day) => day.templateId === selectedTemplate.id)) || null;
 
-  const activeSession = requestedSession?.status === "DRAFT" || requestedSession?.status === "COMPLETED" ? requestedSession : null;
   const hasUnfinishedSession = draftSessions.length > 0;
   const requestedWeeklyWorkoutMissing = !useProgramPrescription && Boolean(params?.occurrenceId) && !requestedOccurrence;
-  const [weightSuggestions, preview, previousTemplateChoices, exerciseGuidance] = await Promise.all([
-    buildWeightSuggestionsForSession(activeSession, userId),
-    selectedProgram && selectedTemplate && !activeSession && !requestedWeeklyWorkoutMissing
+  const [preview, previousTemplateChoices] = await Promise.all([
+    selectedProgram && selectedTemplate && !requestedWeeklyWorkoutMissing
       ? getTemplatePrescription(selectedProgram.id, selectedTemplate.id, userId, selectedOccurrence?.id)
           .then((prescription) => ({ prescription, unavailable: false }))
           .catch((error: unknown) => {
@@ -220,15 +187,14 @@ export async function getWorkoutLoggerData(params?: { programId?: string; templa
             return { prescription: null, unavailable: true };
           })
       : Promise.resolve({ prescription: null, unavailable: requestedWeeklyWorkoutMissing }),
-    selectedProgram && selectedTemplate && !activeSession
+    selectedProgram && selectedTemplate && !selectedOccurrence && !requestedWeeklyWorkoutMissing
       ? rememberedTemplateExerciseChoices(userId, selectedProgram.id, selectedTemplate.id)
       : Promise.resolve(new Map<string, RememberedExerciseChoice>()),
-    getWorkoutExerciseGuidance(userId, activeSession?.exercises.filter(item => !isOneOffAlternative(item.exerciseChoiceIntent)).map(item => item.exerciseId) ?? []),
   ]);
 
   const selectedTemplatePrescription = preview.prescription;
   return {
-    weeklyWorkoutUnavailable: !activeSession && preview.unavailable,
+    weeklyWorkoutUnavailable: preview.unavailable,
     useProgramPrescription,
     programs,
     selectedProgram,
@@ -238,13 +204,12 @@ export async function getWorkoutLoggerData(params?: { programId?: string; templa
     selectedOccurrence: selectedOccurrence ? { id: selectedOccurrence.id, date: selectedOccurrence.date, durationMinutes: selectedOccurrence.durationMinutes } : null,
     weeklySchedule: coachedWeek?.distribution.workouts.map((day) => ({ id: day.id, date: day.date, templateId: day.templateId,
       missed: coachedWeek.missedIds.includes(day.id), started: coachedWeek.startedIds.includes(day.id) })) ?? [],
-    exercises,
-    setTypes,
+    setTypes: [],
     draftSessions,
-    activeSession,
+    activeSession: null,
     hasUnfinishedSession,
-    weightSuggestions,
-    exerciseGuidance,
+    weightSuggestions: {},
+    exerciseGuidance: {},
     selectedTemplatePrescription: selectedTemplatePrescription
       ? {
           mesocycleName: selectedTemplatePrescription.activeMesocycle?.name ?? null,

@@ -1,3 +1,4 @@
+import { NextBlockReview } from "@/components/programs/NextBlockReview";
 import { NextMesocycleDesign } from "@/components/programs/NextMesocycleDesign";
 import { ApprovedDesignSummary } from "@/components/programs/ApprovedDesignSummary";
 import { ReviewProgress } from "@/components/coaching/ReviewProgress";
@@ -188,7 +189,7 @@ export default async function MesocyclePlanningPage({
       {tab === "next" && program && data ? (
         <>
           <Card className="space-y-3 border-orange-500/20">
-            <div>
+            <div id="next-block-review" className="scroll-mt-20">
               <p className="text-xs font-semibold uppercase text-orange-300">
                 Next-block coach · {program.name}
               </p>
@@ -201,26 +202,7 @@ export default async function MesocyclePlanningPage({
               </p>
             </div>
             {review?.aiRecommendation ? (
-              <div className="space-y-2 text-sm text-slate-300">
-                <p>
-                  Review of {review.name}: {review.aiRecommendation.summary}
-                </p>
-                {review.aiRecommendation.nextPriorities.map((item) => (
-                  <p key={item.muscleName} className="text-xs text-slate-400">
-                    <span className="font-semibold text-slate-200">
-                      {item.muscleName}:
-                    </span>{" "}
-                    {item.suggestedPriority.replaceAll("_", " ").toLowerCase()}{" "}
-                    · {item.rationale}
-                  </p>
-                ))}
-                <Link
-                  href="/ai-analysis/mesocycle"
-                  className="inline-flex text-xs font-semibold text-orange-300"
-                >
-                  Read full coaching review →
-                </Link>
-              </div>
+              <NextBlockReview current={review} />
             ) : review ? (
               <p className="text-sm text-slate-400">
                 {ready

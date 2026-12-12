@@ -54,6 +54,14 @@ export default async function EditProgramPage({
         <ProgramForm muscles={referenceData.muscles} program={program} action={action} />
       </section>
 
+      <details className="rounded-2xl border border-slate-800 p-4">
+        <summary className="cursor-pointer text-sm font-semibold text-slate-300">Advanced program tools</summary>
+        <Link prefetch={false} href={`/templates?programId=${program.id}`}
+          className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-orange-300">
+          Edit base workout templates →
+        </Link>
+      </details>
+
       {mesocycleData ? (
         <section className="space-y-3">
           <div className="px-1">

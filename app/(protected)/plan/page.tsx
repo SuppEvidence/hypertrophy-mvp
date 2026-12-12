@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ClipboardList, LayoutTemplate } from "lucide-react";
+import { ClipboardList } from "lucide-react";
 
 import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -31,14 +31,7 @@ const planItems = [
     icon: ClipboardList,
     primary: false,
   },
-  {
-    href: "/templates",
-    title: "Base templates",
-    description:
-      "Permanent workout structure, slot limits, rep ranges, set plans, and exercise pools.",
-    icon: LayoutTemplate,
-    primary: false,
-  },
+
 ];
 
 export default function PlanPage() {

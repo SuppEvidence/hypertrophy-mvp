@@ -8,7 +8,7 @@ import Link from "next/link";
 import { StoredProgrammingOptionsSchema } from "@/lib/ai/programming-decision-schema";
 import { requireUserId } from "@/lib/auth/user";
 import { prisma } from "@/lib/db/prisma";
-import { getDashboardData } from "@/lib/server/dashboard";
+import { getVolumeReviewBlock } from "@/lib/server/dashboard";
 import { t3PriorityLabel } from "@/lib/coaching/t3-volume-policy";
 import { T3_REVIEW_LEASE_MS } from "@/lib/coaching/t3-volume-policy";
 import { readAppliedOption } from "@/lib/coaching/t3-decision-refresh";
@@ -69,18 +69,7 @@ export default async function VolumeRecommendationsPage({
   const { error } = await searchParams;
   const userId = await requireUserId();
   const staleBefore = await staleT3Cutoff();
-  const dashboard = await getDashboardData(userId);
-  const mesocycle = dashboard.mesocycle?.status === "Current"
-    ? await prisma.programMesocycle.findFirst({
-        where: { id: dashboard.mesocycle.id, userId },
-        include: {
-          musclePriorities: {
-            include: { muscle: true },
-            orderBy: { muscle: { sortOrder: "asc" } },
-          },
-        },
-      })
-    : null;
+  const { program, mesocycle } = await getVolumeReviewBlock(userId);
   const recent = await prisma.aiProgrammingDecision.findMany({
     where: {
       userId,
@@ -171,9 +160,9 @@ export default async function VolumeRecommendationsPage({
         <Card>
           <p className="font-semibold text-slate-100">Set your block priorities</p>
           <p className="mt-1 text-sm leading-6 text-slate-400">
-            Activate T3 in the current mesocycle. It captures the current prescription as the transition baseline and then evaluates evidence automatically.
+            Activate T3 in the current mesocycle. It captures the current prescription as the transition baseline. Run a volume review when you want to evaluate the evidence.
           </p>
-          {dashboard.activeProgram ? <Link href={`/programs/${dashboard.activeProgram.id}`} className="mt-3 inline-flex text-xs font-semibold text-orange-300">Open mesocycle priorities</Link> : null}
+          {program ? <Link href={`/programs/${program.id}`} className="mt-3 inline-flex text-xs font-semibold text-orange-300">Open mesocycle priorities</Link> : null}
         </Card>
       ) : (
         <>

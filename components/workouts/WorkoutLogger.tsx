@@ -1,3 +1,5 @@
+import { WorkoutExercisePicker } from "@/components/workouts/WorkoutExercisePicker";
+import type { ComparableLoad } from "@/lib/workouts/comparable-load";
 import { FinishWorkoutForm } from "@/components/workouts/FinishWorkoutForm";
 import { OneOffAlternative } from "@/components/workouts/OneOffAlternative";
 import { OneOffSetRow } from "@/components/workouts/OneOffSetRow";
@@ -29,9 +31,6 @@ import {
   type LoggedExerciseForSummary,
 } from "@/lib/workouts/summary";
 
-const selectClass =
-  "min-h-12 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-base text-slate-100 outline-none focus:border-orange-400/80";
-
 const repRangeStatusOptions = [
   { value: "IN_RANGE", label: "In range" },
   { value: "TOO_LOW", label: "Too low" },
@@ -59,14 +58,6 @@ type LoggerProgram = {
 type LoggerTemplate = {
   id: string;
   name: string;
-};
-
-type LoggerExerciseOption = {
-  id: string;
-  name: string;
-  setupNotes: string | null;
-  movementGroupId: string;
-  movementGroup?: { id: string; name: string };
 };
 
 type LoggerSetTypeOption = {
@@ -155,12 +146,7 @@ type LoggerActiveSession = {
   exercises: LoggerSessionExercise[];
 };
 
-type LoggerWeightSuggestion = {
-  suggestedWeight: number | null;
-  targetReps: number | null;
-  sourceE1rm: number | null;
-  sourceSet: string | null;
-};
+
 
 type SelectedTemplatePrescription = {
   mesocycleName: string | null;
@@ -294,21 +280,6 @@ function statusCountLabel(
     .join(" · ");
 }
 
-function formatSuggestedWeight(suggestion: LoggerWeightSuggestion | undefined) {
-  if (!suggestion) return "No suggestion yet";
-  if (suggestion.suggestedWeight === null) {
-    return suggestion.targetReps
-      ? `No completed history for ${suggestion.targetReps} rep estimate yet`
-      : "No target rep range available";
-  }
-
-  const source = suggestion.sourceSet ? ` · from ${suggestion.sourceSet}` : "";
-  const target = suggestion.targetReps
-    ? ` for ~${suggestion.targetReps} reps`
-    : "";
-  return `${fmt(suggestion.suggestedWeight)} kg${target}${source}`;
-}
-
 function toAutosaveSet(set: {
   prescription?: unknown;
   id: string;
@@ -367,14 +338,13 @@ export function WorkoutLogger({
   const templates = data.templates as LoggerTemplate[];
   const suggestedTemplate = data.suggestedTemplate as LoggerTemplate | null;
   const selectedTemplate = data.selectedTemplate as LoggerTemplate | null;
-  const exercises = data.exercises as LoggerExerciseOption[];
   const setTypes = data.setTypes as LoggerSetTypeOption[];
   const draftSessions = data.draftSessions as LoggerDraftSession[];
   const activeSession = data.activeSession as LoggerActiveSession | null;
   const exerciseGuidance = data.exerciseGuidance;
   const weightSuggestions = data.weightSuggestions as Record<
     string,
-    LoggerWeightSuggestion
+    ComparableLoad
   >;
   const selectedTemplatePrescription =
     data.selectedTemplatePrescription as SelectedTemplatePrescription | null;
@@ -392,7 +362,7 @@ export function WorkoutLogger({
   }>;
   const autosaveSetTypes = toAutosaveSetTypes(setTypes);
 
-  if (programs.length === 0 || !selectedProgram) {
+  if (!activeSession && (programs.length === 0 || !selectedProgram)) {
     return (
       <Card>
         <p className="text-sm text-slate-400">
@@ -426,7 +396,7 @@ export function WorkoutLogger({
 
   return (
     <div className="space-y-5">
-      {!activeSession ? (
+      {!activeSession && selectedProgram ? (
         <>
           <Card className="space-y-3">
             <div className="flex items-start justify-between gap-3">
@@ -681,7 +651,6 @@ export function WorkoutLogger({
 
           <EditableSessionBody
             activeSession={activeSession}
-            exercises={exercises}
             autosaveSetTypes={autosaveSetTypes}
             setTypes={setTypes}
             weightSuggestions={weightSuggestions}
@@ -797,7 +766,6 @@ function PrescriptionPreview({
 
 function EditableSessionBody({
   activeSession,
-  exercises,
   autosaveSetTypes,
   setTypes,
   weightSuggestions,
@@ -805,10 +773,9 @@ function EditableSessionBody({
   summary,
 }: {
   activeSession: LoggerActiveSession;
-  exercises: LoggerExerciseOption[];
   autosaveSetTypes: LoggerSetTypeOption[];
   setTypes: LoggerSetTypeOption[];
-  weightSuggestions: Record<string, LoggerWeightSuggestion>;
+  weightSuggestions: Record<string, ComparableLoad>;
   exerciseGuidance: Record<string, WorkoutExerciseGuidance>;
   summary: ReturnType<typeof buildWorkoutSummary> | null;
 }) {
@@ -823,10 +790,8 @@ function EditableSessionBody({
         {activeSession.exercises.map((item, index) => {
           const oneOff = isOneOffAlternative(item.exerciseChoiceIntent);
           const movementGroup = slotMovementGroup(item);
-          const compatible = exercises.filter(
-            (exercise) => exercise.movementGroupId === movementGroup.id,
-          );
-          const exerciseOptions = compatible.length ? compatible : exercises;
+          const nextSet = item.sets.find(set => !set.isCompleted);
+          const reference = nextSet ? weightSuggestions[nextSet.id] : undefined;
           const plannedSets =
             item.prescribedPlannedSets ??
             item.basePlannedSets ??
@@ -848,12 +813,16 @@ function EditableSessionBody({
                   <span className="rounded-full border border-slate-700 px-2.5 py-1 text-slate-200">
                     {formatRepRange(item)}
                   </span>
-                  {!oneOff && weightSuggestions[item.id]?.suggestedWeight != null ? (
+                  {reference?.source ? (
                     <span>
-                      Suggested load{" "}
+                      {reference.estimated ? "Recent reference" : "Last comparable set"}{" "}
                       <strong className="font-medium text-slate-200">
-                        {fmt(weightSuggestions[item.id].suggestedWeight!)} kg
+                        {fmt(reference.source.weight)} kg × {reference.source.reps}
                       </strong>
+                      {" · "}{reference.source.typeName}
+                      {reference.source.rir !== null ? ` · ${reference.source.rir} RIR` : ""}
+                      {reference.estimated && reference.suggestedWeight !== null
+                        ? ` · estimated start ${fmt(reference.suggestedWeight)} kg` : ""}
                     </span>
                   ) : null}
                   {item.isSubstitution ? (
@@ -902,12 +871,12 @@ function EditableSessionBody({
                           repRangeStatusOptions={repRangeStatusOptions}
                           effortStatusOptions={effortStatusOptions}
                           prefillWeight={
-                            weightSuggestions[item.id]?.suggestedWeight ?? null
+                            weightSuggestions[set.id]?.suggestedWeight ?? null
                           }
                           prefillReps={
-                            weightSuggestions[item.id]?.targetReps ?? null
+                            weightSuggestions[set.id]?.targetReps ?? null
                           }
-                          prefillRir={decimalToNumber(item.sets[0]?.rir)}
+                          prefillRir={decimalToNumber(set.rir)}
                         />}
                         <form
                           action={removeWorkoutSet}
@@ -943,50 +912,19 @@ function EditableSessionBody({
                   </form>
                 </div>
                 <ExercisePainLogger sessionExerciseId={item.id} />
-                <details className="rounded-xl border border-slate-800 p-3">
-                  <summary className="cursor-pointer text-xs font-medium text-slate-400">
-                    {oneOff ? "Add an equipment or execution note" : "Change exercise or add a note"}
-                  </summary>
-                  <form
-                    action={updateSessionExercise.bind(null, item.id)}
-                    className="mt-3 space-y-3"
-                  >
-                    {!oneOff ? <label className="block space-y-2">
-                      <span className="text-xs text-slate-400">Exercise</span>
-                      <select
-                        name="exerciseId"
-                        defaultValue={item.exerciseId}
-                        className={selectClass}
-                        required
-                      >
-                        {!exerciseOptions.some(
-                          (exercise) => exercise.id === item.exerciseId,
-                        ) ? (
-                          <option value={item.exerciseId}>
-                            {item.exercise.name} · current
-                          </option>
-                        ) : null}
-                        {exerciseOptions.map((exercise) => (
-                          <option key={exercise.id} value={exercise.id}>
-                            {exercise.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label> : <input type="hidden" name="exerciseId" value={item.exerciseId} />}
-                    {!oneOff ? <ExerciseChoiceScope
-                      temporary={item.exerciseChoiceIntent === "TEMPORARY"}
-                    /> : null}
-                    <Field
-                      label="Exercise note"
-                      name="notes"
-                      defaultValue={item.notes ?? ""}
-                      placeholder="Setup change, execution or anything relevant today"
-                    />
-                    <Button variant="secondary" className="w-full">
-                      {oneOff ? "Save note" : "Save exercise / note"}
-                    </Button>
+                {oneOff ? <details className="rounded-xl border border-slate-800 p-3">
+                  <summary className="cursor-pointer text-xs font-medium text-slate-400">Add an equipment or execution note</summary>
+                  <form action={updateSessionExercise.bind(null, item.id)} className="mt-3 space-y-3">
+                    <Field label="Exercise note" name="notes" defaultValue={item.notes ?? ""} />
+                    <Button variant="secondary" className="w-full">Save note</Button>
                   </form>
-                </details>
+                </details> : <WorkoutExercisePicker label="Swap exercise or add a note" movement={movementGroup.id}
+                    current={{ id: item.exerciseId, name: item.exercise.name }} action={updateSessionExercise.bind(null, item.id)}>
+                  <ExerciseChoiceScope temporary={item.exerciseChoiceIntent === "TEMPORARY"} />
+                  <Field label="Exercise note" name="notes" defaultValue={item.notes ?? ""}
+                    placeholder="Setup change, execution or anything relevant today" />
+                  <Button variant="secondary" className="w-full">Save exercise / note</Button>
+                </WorkoutExercisePicker>}
                 <details className="rounded-xl border border-slate-800 p-3">
                   <summary className="cursor-pointer text-xs font-medium text-slate-500">
                     Targets, load reference & exercise totals
@@ -999,10 +937,6 @@ function EditableSessionBody({
                     {item.prescriptionNote ? (
                       <p className="text-amber-200">{item.prescriptionNote}</p>
                     ) : null}
-                    {!oneOff ? <p>
-                      Load reference:{" "}
-                      {formatSuggestedWeight(weightSuggestions[item.id])}
-                    </p> : null}
                     {!oneOff && item.exercise.minimumWeightIncrement != null ? (
                       <p>
                         Minimum load increment:{" "}
@@ -1046,32 +980,10 @@ function EditableSessionBody({
           );
         })}
       </div>
-      <details className="rounded-xl border border-slate-800 p-3">
-        <summary className="cursor-pointer text-sm font-medium text-slate-400">
-          Add an exercise
-        </summary>
-        <form action={addSessionExercise} className="mt-3 space-y-3">
-          <input type="hidden" name="sessionId" value={activeSession.id} />
-          <label className="block space-y-2">
-            <span className="text-xs text-slate-400">Exercise to add</span>
-            <select
-              name="exerciseId"
-              defaultValue={exercises[0]?.id}
-              className={selectClass}
-              required
-            >
-              {exercises.map((exercise) => (
-                <option key={exercise.id} value={exercise.id}>
-                  {exercise.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Button variant="secondary" className="w-full">
-            Add exercise
-          </Button>
-        </form>
-      </details>
+      <WorkoutExercisePicker label="Add an exercise" action={addSessionExercise}>
+        <input type="hidden" name="sessionId" value={activeSession.id} />
+        <Button variant="secondary" className="w-full">Add exercise</Button>
+      </WorkoutExercisePicker>
       {activeSession.status === "DRAFT" && summary ? (
         <details className="rounded-xl border border-slate-800 p-3">
           <summary className="cursor-pointer text-sm font-medium text-slate-400">

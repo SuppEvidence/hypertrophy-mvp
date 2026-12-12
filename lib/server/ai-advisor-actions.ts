@@ -46,7 +46,7 @@ export async function generateAdvisorVolumeRecommendationsAction() {
 
 export async function generateAdvisorMesocycleRecommendationAction(formData: FormData) {
   const requestedReturn = formData.get("returnTo");
-  const returnTo = requestedReturn === "/plan/blocks?tab=next" ? requestedReturn : requestedReturn === "/plan/blocks" ? requestedReturn : "/ai-analysis/mesocycle";
+  const returnTo = requestedReturn === "/plan/blocks?tab=next" ? requestedReturn : requestedReturn === "/plan/blocks" ? requestedReturn : "/plan/blocks?tab=next";
   try {
     const userId = await requireUserId();
     const current = await getCurrentMesocycleRecommendationForUser(userId);

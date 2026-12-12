@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, CalendarRange, Dumbbell } from "lucide-react";
+import { BarChart3, Dumbbell } from "lucide-react";
 
 const tabs = [
   {
@@ -17,12 +17,7 @@ const tabs = [
     description: "Current-block decisions",
     icon: BarChart3,
   },
-  {
-    href: "/ai-analysis/mesocycle",
-    label: "Meso",
-    description: "Next-block review",
-    icon: CalendarRange,
-  },
+
 ];
 
 export function AiAdvisorTabs() {
@@ -31,7 +26,7 @@ export function AiAdvisorTabs() {
   return (
     <nav
       aria-label="AI Advisor sections"
-      className="grid grid-cols-3 gap-1 rounded-2xl border border-white/[0.07] bg-slate-950/60 p-1.5"
+      className="grid grid-cols-2 gap-1 rounded-2xl border border-white/[0.07] bg-slate-950/60 p-1.5"
     >
       {tabs.map((tab) => {
         const Icon = tab.icon;

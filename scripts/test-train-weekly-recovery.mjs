@@ -80,4 +80,15 @@ globalThis.__trainMocks.redirect=(url)=>{throw new Error(`REDIRECT:${url}`)};
 const form=new FormData();form.set('programId',program.id);form.set('templateId',template.id);form.set('occurrenceId',occurrence.id);
 await assert.rejects(mod.exports.startWorkout(form),/REDIRECT:\/log\?programId=program&templateId=template&occurrenceId=weekly/);
 assert.equal(writes,0,'A workout invalidated after preview must not be created');
+const oldProgramRead = db.program.findMany;
+db.program.findMany = async () => { throw new Error('Unnecessary program lookup when resuming'); };
+db.exercise.findMany = async () => { throw new Error('Unnecessary catalog lookup when resuming'); };
+db.workoutSession.findFirst = async (args) => {
+  assert.deepEqual(args.where, { id: 'existing-draft', userId: 'user' });
+  return { id: 'existing-draft', status: 'DRAFT', exercises: [] };
+};
+data = await load({ sessionId: 'existing-draft' });
+assert.equal(data.activeSession.id, 'existing-draft');
+assert.deepEqual(data.weeklySchedule, []);
+db.program.findMany = oldProgramRead;
 console.log('PASS: Train renders valid weekly previews, recovers rejected or removed occurrences, requires explicit program fallback, preserves unrelated errors and performs no workout writes.');

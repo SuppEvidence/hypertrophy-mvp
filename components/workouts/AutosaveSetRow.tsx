@@ -92,7 +92,7 @@ export function AutosaveSetRow({
   const coachPrescription = readPrescription(set.prescription);
   const isCoachPrescription = object(object(set.prescription).current).source === "AI_AUTOREGULATION";
   const [weight, setWeight] = useState(
-    decimalToInput(set.weight) || decimalToInput(prefillWeight),
+    decimalToInput(set.weight) || decimalToInput(coachPrescription.suggestedLoad ?? prefillWeight),
   );
   const [reps, setReps] = useState(
     set.reps === null || set.reps === undefined
@@ -490,41 +490,41 @@ export function AutosaveSetRow({
         <div className="min-w-16 text-center font-mono text-lg font-semibold tabular-nums text-slate-100">
           {formatDuration(elapsedSeconds)}
         </div>
-        <label
-          className={`flex min-h-9 items-center gap-1.5 rounded-lg border px-2 text-xs font-semibold transition ${
-            filmed
-              ? "border-sky-400/30 bg-sky-400/10 text-sky-200"
-              : "border-slate-700 text-slate-400"
-          }`}
-        >
-          <input
-            checked={filmed}
-            onChange={(event) => {
-              const nextFilmed = event.target.checked;
-              setFilmed(nextFilmed);
-              void saveWorkoutSetFilmed(set.id, nextFilmed).then((result) => {
-                if (!result.ok) {
-                  setFilmed(!nextFilmed);
-                  setTrackingError(result.error);
-                }
-              });
-            }}
-            type="checkbox"
-            className="h-4 w-4"
-          />
-          Filmed
-        </label>
-        <p className="basis-full text-[11px] leading-4 text-slate-500 sm:min-w-0 sm:flex-1 sm:basis-auto">
-          {filmed
-            ? "Filmed set: timing is stored but excluded from AI duration/rest interpretation."
-            : timerRunning
-              ? currentIntensifierKind === "none"
-                ? "Timer running for this set."
-                : "Keep running through the full intensifier. End only after all clusters/drops."
-              : currentIntensifierKind === "none"
-                ? "Times the complete working set."
-                : "For intensifiers, Start → activation + all clusters/drops → End."}
-        </p>
+        {timerRunning && currentIntensifierKind !== "none" ? (
+          <p className="basis-full text-xs text-slate-400">End after all clusters or drops.</p>
+        ) : null}
+        <details onToggle={event => {
+          if (event.currentTarget.open) void loadTrackingDetails();
+        }}>
+          <summary className="cursor-pointer rounded-lg px-2 py-2 text-xs font-medium text-slate-400">
+            Timing{filmed ? " · filmed" : ""}
+          </summary>
+          <label
+            className={`flex min-h-9 items-center gap-1.5 rounded-lg border px-2 text-xs font-semibold transition ${
+              filmed
+                ? "border-sky-400/30 bg-sky-400/10 text-sky-200"
+                : "border-slate-700 text-slate-400"
+            }`}
+          >
+            <input
+              checked={filmed}
+              onChange={(event) => {
+                const nextFilmed = event.target.checked;
+                setFilmed(nextFilmed);
+                void saveWorkoutSetFilmed(set.id, nextFilmed).then((result) => {
+                  if (!result.ok) {
+                    setFilmed(!nextFilmed);
+                    setTrackingError(result.error);
+                  }
+                });
+              }}
+              type="checkbox"
+              className="h-4 w-4"
+            />
+            Filmed
+          </label>
+          {filmed ? <p className="mt-1 text-xs text-slate-400">This set and its adjacent rest intervals are excluded from timing estimates.</p> : null}
+        </details>
       </div>
 
       {trackingError ? (

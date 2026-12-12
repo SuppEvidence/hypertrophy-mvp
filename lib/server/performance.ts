@@ -85,7 +85,7 @@ export async function getExercisePerformanceData(params?: { exerciseId?: string 
               select: {
                 performedAt: true,
                 name: true,
-                program: { select: { name: true } },
+                program: { select: { id: true, name: true } },
                 template: { select: { name: true } },
               },
             },
@@ -106,7 +106,7 @@ export async function getExercisePerformanceData(params?: { exerciseId?: string 
       : Promise.resolve([]),
     prisma.program.findFirst({
       where: { userId, isActive: true, isArchived: false },
-      select: { name: true },
+      select: { id: true, name: true },
     }),
   ]);
 
@@ -135,6 +135,7 @@ export async function getExercisePerformanceData(params?: { exerciseId?: string 
     return {
       id: item.id,
       performedAt: item.session.performedAt.toISOString(),
+      programId: item.session.program.id,
       programName: item.session.program.name,
       templateName: item.session.template?.name ?? item.session.name,
       painFlag: item.painFlag,
@@ -155,10 +156,9 @@ export async function getExercisePerformanceData(params?: { exerciseId?: string 
 
   const chronological = [...exposures].reverse();
   const e1rmTrend = chronological.map((item: any) => ({ label: item.performedAt, value: item.bestSet?.e1rm ?? null }));
-  const volumeLoadTrend = chronological.map((item: any) => ({ label: item.performedAt, value: item.volumeLoad }));
   const trend = getTrendStatus(e1rmTrend);
 
-  const lifetimeBest = exposures.reduce<null | { e1rm: number; weight: number | null; reps: number | null; performedAt: string; programName: string }>((best, exposure: any) => {
+  const recentBest = exposures.reduce<null | { e1rm: number; weight: number | null; reps: number | null; performedAt: string; programName: string }>((best, exposure: any) => {
     if (!exposure.bestSet?.e1rm) return best;
     if (!best || exposure.bestSet.e1rm > best.e1rm) {
       return {
@@ -174,7 +174,7 @@ export async function getExercisePerformanceData(params?: { exerciseId?: string 
 
   const programBest = activeProgram
     ? exposures
-        .filter((exposure: any) => exposure.programName === activeProgram.name && exposure.bestSet?.e1rm)
+        .filter((exposure: any) => exposure.programId === activeProgram.id && exposure.bestSet?.e1rm)
         .reduce<null | { e1rm: number; weight: number | null; reps: number | null; performedAt: string; programName: string }>((best, exposure: any) => {
           if (!exposure.bestSet?.e1rm) return best;
           if (!best || exposure.bestSet.e1rm > best.e1rm) {
@@ -190,10 +190,6 @@ export async function getExercisePerformanceData(params?: { exerciseId?: string 
         }, null)
     : null;
 
-  const comparable = selectedExercise
-    ? await buildComparableExerciseContext(userId, selectedExercise.id, selectedExercise.movementGroupId)
-    : [];
-
   return {
     exerciseOptions,
     selectedExercise: selectedExercise
@@ -208,54 +204,8 @@ export async function getExercisePerformanceData(params?: { exerciseId?: string 
     activeProgramName: activeProgram?.name ?? null,
     exposures,
     e1rmTrend,
-    volumeLoadTrend,
     trend: { status: trend.status, changePct: round(trend.changePct, 1) },
-    lifetimeBest,
+    recentBest,
     programBest,
-    comparable,
   };
-}
-
-async function buildComparableExerciseContext(userId: string, exerciseId: string, movementGroupId: string) {
-  const prisma = getUserExercisePrisma(userId);
-  const items = await prisma.workoutSessionExercise.findMany({
-    where: {
-      exerciseId: { not: exerciseId },
-      exercise: { movementGroupId },
-      session: { userId, status: "COMPLETED" },
-      sets: { some: { isCompleted: true } },
-    },
-    orderBy: { session: { performedAt: "desc" } },
-    take: 30,
-    select: {
-      exerciseId: true,
-      exercise: { select: { name: true } },
-      session: { select: { performedAt: true } },
-      sets: {
-        select: { weight: true, reps: true, isCompleted: true },
-      },
-    },
-  });
-
-  const byExercise = new Map<string, { exerciseName: string; latestExposureAt: string; bestE1rm: number | null; exposures: number }>();
-
-  for (const item of items) {
-    const sets = item.sets.map((set: any) => ({ weight: toNumber(set.weight), reps: set.reps, isCompleted: set.isCompleted }));
-    const bestSet = getBestSet(sets);
-    const existing = byExercise.get(item.exerciseId);
-    const currentBest = bestSet ? round(bestSet.e1rm) : null;
-    if (!existing) {
-      byExercise.set(item.exerciseId, {
-        exerciseName: item.exercise.name,
-        latestExposureAt: item.session.performedAt.toISOString(),
-        bestE1rm: currentBest,
-        exposures: 1,
-      });
-    } else {
-      existing.exposures += 1;
-      if (currentBest !== null && (existing.bestE1rm === null || currentBest > existing.bestE1rm)) existing.bestE1rm = currentBest;
-    }
-  }
-
-  return Array.from(byExercise.values()).sort((a, b) => a.exerciseName.localeCompare(b.exerciseName)).slice(0, 5);
 }

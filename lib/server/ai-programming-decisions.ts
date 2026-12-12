@@ -371,7 +371,7 @@ function summarizeHistoricalMesocycle(args: {
 
 async function buildProgrammingContext(userId: string) {
   const prisma = getUserExercisePrisma(userId);
-  const dashboard = await getDashboardData(userId);
+  const dashboard = await getDashboardData(userId, "volume");
 
   if (!dashboard.activeProgram) {
     throw new Error("No active program is available for AI programming decisions.");
