@@ -50,8 +50,8 @@ for (const workload of COACHING_WORKLOADS) {
 assert.ok(getCoachingModelConfig("MESOCYCLE_DESIGN", {}).options.timeout + 60_000 <= 300_000);
 assert.ok(getCoachingModelConfig("PHYSIQUE_CHECKIN", {}).options.timeout + 60_000 <= 300_000);
 const duration = (path: string) => Number(readFileSync(path, "utf8").match(/export const maxDuration = (\d+)/)?.[1]) * 1000;
-// Post-workout automation runs workout analysis then T3 volume; meso is manual.
-const pipeline = ["WORKOUT_ANALYSIS", "T3_VOLUME"] as const;
+// Workout analysis is the only AI task in the automatic post-workout pipeline.
+const pipeline = ["WORKOUT_ANALYSIS"] as const;
 assert.ok(pipeline.reduce((sum, workload) => sum + getCoachingModelConfig(workload, {}).options.timeout, 0) + 30_000 <= duration("app/(protected)/log/page.tsx"));
 assert.ok(getCoachingModelConfig("T2", {}).options.timeout + 20_000 <= duration("app/api/pre-workout-coach/route.ts"));
 assert.ok(getCoachingModelConfig("T3_VOLUME", {}).options.timeout + 30_000 <= duration("app/(protected)/ai-analysis/volume/page.tsx"));
@@ -59,8 +59,9 @@ assert.ok(getCoachingModelConfig("WEEKLY_PLAN", {}).options.timeout + 30_000 <= 
 for (const page of ["app/(protected)/ai-analysis/mesocycle/page.tsx", "app/(protected)/plan/blocks/page.tsx"]) {
   assert.ok(getCoachingModelConfig("T3_MESOCYCLE", {}).options.timeout + 45_000 <= duration(page));
 }
-assert.ok(getCoachingModelConfig("T3_VOLUME", {}).options.timeout + 30_000 <= duration("app/(protected)/programs/[programId]/page.tsx"));
-assert.ok(!readFileSync("lib/server/automatic-coaching.ts", "utf8").includes("generateMesocycleRecommendationForUser"), "Meso is not part of the sequential automatic pipeline");
+for (const path of ["lib/server/automatic-coaching.ts", "lib/server/mesocycles.ts"]) {
+  assert.doesNotMatch(readFileSync(path, "utf8"), /runT3VolumeEvaluationForUser|generateMesocycleRecommendationForUser/);
+}
 console.log("Tier routing, isolated overrides, invalid configuration and route-budget checks passed.");
 
 assert.equal(getCoachingModelConfig("WEEKLY_PLAN", { OPENAI_T3_MODEL: "gpt-5.6-sol", OPENAI_WEEKLY_MODEL: "gpt-6.2-sol" }).request.model, "gpt-6.2-sol");

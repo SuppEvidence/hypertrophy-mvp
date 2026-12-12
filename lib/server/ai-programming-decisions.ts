@@ -26,7 +26,6 @@ import { validatePhaseRecommendation } from "@/lib/coaching/phase-recommendation
 
 import { summarizeExposureTolerance } from "@/lib/coaching/exposure-tolerance";
 import { summarizeIntraMesocycleCircumferences } from "@/lib/coaching/intra-mesocycle-circumferences";
-import { hasT3EarlyReviewEvidence } from "@/lib/coaching/t3-early-review";
 import { summarizeCoachAnalysis } from "@/lib/coaching/coach-evidence-summary";
 import { getApprovedWeekDoseContext } from "@/lib/server/weekly-coach-dose-context";
 
@@ -59,7 +58,6 @@ import { getCoachingModelConfig, logCoachingModelUsage } from "@/lib/ai/coaching
 import { requireUserId } from "@/lib/auth/user";
 import {
   nextT3CoachTarget,
-  shouldRunT3Evaluation,
   T3_VOLUME_POLICY_VERSION,
   T3_REVIEW_LEASE_MS,
 } from "@/lib/coaching/t3-volume-policy";
@@ -1114,10 +1112,7 @@ function evaluationErrorMessage(error: unknown) {
   return (error.message.trim() || "T3 volume evaluation failed.").slice(0, 500);
 }
 
-export async function runT3VolumeEvaluationForUser(
-  userId: string,
-  options?: { force?: boolean },
-) {
+async function runT3VolumeEvaluationForUser(userId: string) {
   const prisma = getUserExercisePrisma(userId);
   if (process.env.T3_VOLUME_COACH_ENABLED === "false") {
     return { status: "DISABLED" as const };
@@ -1166,59 +1161,6 @@ export async function runT3VolumeEvaluationForUser(
     return { status: "ALREADY_RUNNING" as const };
   }
 
-  const recentTriggerSessions = await prisma.workoutSession.findMany({
-    where: {
-      userId,
-      mesocycleId: mesocycle.id,
-      status: "COMPLETED",
-      completedAt: { gte: mesocycle.t3ActivatedAt },
-    },
-    take: 16,
-    orderBy: [{ completedAt: "desc" }, { performedAt: "desc" }],
-    select: { completedAt: true, performedAt: true, aiAnalyzedAt: true, aiAnalysis: true,
-      exercises: { select: { id: true, exerciseId: true, exercise: { select: { movementGroupId: true } }, painFlag: true, sets: { where: { isCompleted: true }, select: { painFlag: true } } } },
-    },
-  });
-  const latestSession = recentTriggerSessions[0];
-  const completedWorkoutsSinceActivation = await prisma.workoutSession.count({
-    where: {
-      userId,
-      mesocycleId: mesocycle.id,
-      status: "COMPLETED",
-      completedAt: { gte: mesocycle.t3ActivatedAt },
-    },
-  });
-  const latestEvidenceAt = latestSession
-    ? new Date(Math.max(latestSession.completedAt?.getTime() ?? latestSession.performedAt.getTime(), latestSession.aiAnalyzedAt?.getTime() ?? 0)) : null;
-  const latestAnalysis = parseStoredAnalysis(latestSession?.aiAnalysis);
-  const shouldRun =
-    options?.force === true ||
-    shouldRunT3Evaluation({
-      activatedAt: mesocycle.t3ActivatedAt,
-      lastEvaluatedAt: mesocycle.t3LastEvaluatedAt,
-      completedWorkoutsSinceActivation,
-      hasNewEvidence: Boolean(
-        latestEvidenceAt &&
-          (!mesocycle.t3LastEvaluatedAt || latestEvidenceAt > mesocycle.t3LastEvaluatedAt),
-      ),
-      adverseSignal: hasT3EarlyReviewEvidence(
-        { analysis: latestAnalysis, exercises: (latestSession?.exercises ?? []).map((row) => ({
-          id: row.id, exerciseId: row.exerciseId, movementGroupId: row.exercise.movementGroupId,
-        })) },
-        recentTriggerSessions.slice(1).filter((session) =>
-          (session.completedAt ?? session.performedAt).getTime() >= now.getTime() - 21 * DAY_MS
-        ).map((session) => ({
-          analysis: parseStoredAnalysis(session.aiAnalysis),
-          exercises: session.exercises.map((row) => ({
-            id: row.id, exerciseId: row.exerciseId, movementGroupId: row.exercise.movementGroupId,
-          })),
-        })),
-        latestSession?.exercises.some((row) => row.painFlag || row.sets.some((set) => set.painFlag)) === true,
-      ),
-      now,
-    });
-  if (!shouldRun) return { status: "NOT_DUE" as const };
-
   const claimed = await prisma.programMesocycle.updateMany({
     where: {
       id: mesocycle.id,
@@ -1246,7 +1188,7 @@ export async function runT3VolumeEvaluationForUser(
 
 export async function generateProgrammingRecommendationsAction() {
   const userId = await requireUserId();
-  await runT3VolumeEvaluationForUser(userId, { force: true });
+  await runT3VolumeEvaluationForUser(userId);
   revalidatePath("/ai-analysis");
 }
 

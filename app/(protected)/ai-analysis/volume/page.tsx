@@ -129,7 +129,7 @@ export default async function VolumeRecommendationsPage({
   const configured = Boolean(mesocycle?.t3ActivatedAt && mesocycle.musclePriorities.length > 0);
   const staleReview = Boolean(
     mesocycle &&
-    ["PENDING", "RUNNING"].includes(mesocycle.t3EvaluationStatus) &&
+    mesocycle.t3EvaluationStatus === "RUNNING" &&
     mesocycle.updatedAt < staleBefore,
   );
 
@@ -146,7 +146,7 @@ export default async function VolumeRecommendationsPage({
             Volume coaching
           </h2>
           <p className="mt-1 max-w-2xl text-sm leading-5 text-slate-500">
-            T3 reviews the current block automatically using outcome priorities,
+            Review the current block when you’re ready. T3 uses your outcome priorities,
             workout evidence, recovery, Metrics, symptoms, and historical response.
           </p>
         </div>
