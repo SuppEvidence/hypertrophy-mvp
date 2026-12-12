@@ -11,7 +11,6 @@ import { MesocycleRecommendationSchema } from "@/lib/ai/mesocycle-recommendation
 import { Prisma, type MusclePriority, type ProgramPhase } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { after } from "next/server";
 import { requireUserId } from "@/lib/auth/user";
 import {
   initialT3Range,
@@ -344,19 +343,6 @@ export async function updateMesocycleMusclePriorities(
       data: { status: "SUPERSEDED" },
     });
   });
-
-  if (process.env.T3_VOLUME_COACH_ENABLED !== "false") {
-    after(async () => {
-      try {
-        const { runT3VolumeEvaluationForUser } = await import(
-          "@/lib/server/ai-programming-decisions"
-        );
-        await runT3VolumeEvaluationForUser(userId, { force: true });
-      } catch (error) {
-        console.error("Initial T3 evaluation failed", error);
-      }
-    });
-  }
 
   revalidatePath(`/programs/${mesocycle.programId}`);
   revalidatePath("/ai-analysis/volume");

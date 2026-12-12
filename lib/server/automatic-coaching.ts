@@ -1,5 +1,4 @@
 import { analyzeCompletedWorkoutForUser } from "@/lib/server/ai-workout-analysis";
-import { runT3VolumeEvaluationForUser } from "@/lib/server/ai-programming-decisions";
 import { evaluateCoachingInterventionsAfterWorkout } from "@/lib/server/coaching-intervention-outcomes";
 
 export async function runAutomaticPostWorkoutCoaching(
@@ -19,11 +18,4 @@ export async function runAutomaticPostWorkoutCoaching(
   } catch (error) {
     console.error("Coaching intervention follow-up failed", error);
   }
-
-  try {
-    await runT3VolumeEvaluationForUser(userId);
-  } catch (error) {
-    console.error("Automatic T3 volume evaluation failed", error);
-  }
-
 }
