@@ -1,3 +1,6 @@
+import { weeklyOccurrenceFromSummary } from "@/lib/coaching/weekly-coach-runtime";
+import { AdaptiveFinish } from "@/components/workouts/AdaptiveFinish";
+import { readAdaptiveFinish } from "@/lib/coaching/adaptive-finish";
 import { WorkoutExercisePicker } from "@/components/workouts/WorkoutExercisePicker";
 import type { ComparableLoad } from "@/lib/workouts/comparable-load";
 import { FinishWorkoutForm } from "@/components/workouts/FinishWorkoutForm";
@@ -383,6 +386,7 @@ export function WorkoutLogger({
     : null;
   const isCompletedSession = activeSession?.status === "COMPLETED";
   const isDraftSession = activeSession?.status === "DRAFT";
+  const adaptive = readAdaptiveFinish(activeSession?.prescriptionSummary);
   const storedSource =
     activeSession?.prescriptionSummary &&
     typeof activeSession.prescriptionSummary === "object"
@@ -659,9 +663,21 @@ export function WorkoutLogger({
           />
 
           {isDraftSession ? (
-            <FinishWorkoutForm sessionId={activeSession.id} />
+            <>
+              {adaptive ? <p className="text-sm text-slate-400">{adaptive.kind === "MOVE"
+                ? "Moved work is ready after the original exercises. Finish the workout to credit the completed sets against the later day."
+                : "This session includes one extra trial set. The weekly prescription stays the same."}</p> :
+                weeklyOccurrenceFromSummary(activeSession.prescriptionSummary) ? <AdaptiveFinish key={activeSession.id} sessionId={activeSession.id}
+                  initialSets={activeSession.exercises.flatMap(item => item.sets.map(set => ({ id: set.id, isCompleted: set.isCompleted })))} /> : null}
+              <FinishWorkoutForm sessionId={activeSession.id} />
+            </>
           ) : (
-            <DeleteWorkoutButton sessionId={activeSession.id} />
+            <>
+              {adaptive?.kind === "MOVE" ? <p className="text-sm text-slate-400">{adaptive.credited
+                ? `${adaptive.credited} moved ${adaptive.credited === 1 ? "set credited" : "sets credited"} to this workout.${adaptive.releasedDay ? ` ${adaptive.releasedDay} is now open.` : ""}`
+                : "No transfer was applied to the later workout."}</p> : adaptive?.done ? <p className="text-sm text-slate-400">Trial set logged. Check local recovery and performance at the next exposure.</p> : null}
+              {!adaptive?.credited ? <DeleteWorkoutButton sessionId={activeSession.id} /> : null}
+            </>
           )}
         </Card>
       ) : null}
@@ -789,6 +805,8 @@ function EditableSessionBody({
           </p>
         ) : null}
         {activeSession.exercises.map((item, index) => {
+          const adjustment = readAdaptiveFinish(activeSession.prescriptionSummary);
+          const adaptiveItem = adjustment?.itemId === item.id;
           const oneOff = isOneOffAlternative(item.exerciseChoiceIntent);
           const movementGroup = slotMovementGroup(item);
           const nextSet = item.sets.find(set => !set.isCompleted);
@@ -834,7 +852,7 @@ function EditableSessionBody({
                     </span>
                   ) : null}
                 </div>
-                {activeSession.status === "DRAFT" && !oneOff ? (
+                {activeSession.status === "DRAFT" && !oneOff && !adaptiveItem ? (
                   <LiveWorkoutCoach
                     sessionId={activeSession.id}
                     sessionExerciseId={item.id}
@@ -864,9 +882,11 @@ function EditableSessionBody({
                           prefillReps={
                             weightSuggestions[set.id]?.targetReps ?? null
                           }
+                          lockFormat={adaptiveItem}
+                          lockDone={adaptiveItem && activeSession.status === "COMPLETED" && Boolean(adjustment?.credited)}
                           prefillRir={decimalToNumber(set.rir)}
                         />}
-                        <form
+                        {(!adaptiveItem || activeSession.status === "DRAFT") ? <form
                           action={removeWorkoutSet}
                           className="flex justify-end lg:items-start"
                         >
@@ -879,7 +899,7 @@ function EditableSessionBody({
                             <Trash2 size={14} aria-hidden="true" />
                             Remove set
                           </Button>
-                        </form>
+                        </form> : null}
                       </div>
                     ))}
                   {!item.sets.length ? (
@@ -887,7 +907,7 @@ function EditableSessionBody({
                       Add a set to start logging this exercise.
                     </p>
                   ) : null}
-                  <form action={addWorkoutSet}>
+                  {!adaptiveItem ? <form action={addWorkoutSet}>
                     <input
                       type="hidden"
                       name="sessionExerciseId"
@@ -897,11 +917,11 @@ function EditableSessionBody({
                       <Plus size={16} aria-hidden="true" />
                       Add set
                     </Button>
-                  </form>
+                  </form> : null}
                 </div>
-                {(activeSession.status === "DRAFT" || oneOff) ? <OneOffAlternative
+                {!adaptiveItem && (activeSession.status === "DRAFT" || oneOff) ? <OneOffAlternative
                   sessionExerciseId={item.id} enabled={oneOff}
-                  editable={activeSession.status === "DRAFT" && !item.sets.some(set => set.isCompleted)}
+                  editable={!adaptiveItem && activeSession.status === "DRAFT" && !item.sets.some(set => set.isCompleted)}
                   muscles={item.exercise.primaryMuscles.map(link => link.muscle.name)}
                   secondaryMuscles={item.exercise.secondaryMuscles.map(link => link.muscle.name)}
                   movement={movementGroup.name}
@@ -914,7 +934,7 @@ function EditableSessionBody({
                   )}
                 /> : null}
                 <ExercisePainLogger sessionExerciseId={item.id} />
-                {oneOff ? <details className="rounded-xl border border-slate-800 p-3">
+                {oneOff || adaptiveItem ? <details className="rounded-xl border border-slate-800 p-3">
                   <summary className="cursor-pointer text-xs font-medium text-slate-400">Add an equipment or execution note</summary>
                   <form action={updateSessionExercise.bind(null, item.id)} className="mt-3 space-y-3">
                     <Field label="Exercise note" name="notes" defaultValue={item.notes ?? ""} />

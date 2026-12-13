@@ -40,6 +40,10 @@ export const WeeklyCoachPlanSchema = z.object({
     sourceWeek: z.iso.date().nullable(),
     changedWorkoutDates: z.array(z.iso.date()).max(7),
   }).optional(),
+  adaptiveChanges: z.array(z.object({
+    sessionId: z.string().uuid(), exerciseId: z.string().uuid(), sourceDayId: z.string().uuid(),
+    from: z.iso.date(), to: z.iso.date(), sets: z.number().int().min(1).max(2), released: z.boolean(),
+  })).max(14).optional(),
   availability: z.array(z.object({ date: z.iso.date(), minutes: z.number().int().min(20).max(120) })).max(7).optional(),
   workouts: z.array(WeeklyCoachWorkoutSchema).min(1).max(7),
 });

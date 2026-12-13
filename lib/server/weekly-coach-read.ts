@@ -28,5 +28,5 @@ export async function readApprovedOccurrence(userId: string, programId: string, 
   const week = await readApprovedWeek(userId, programId);
   if (!week || week.missedIds.includes(occurrenceId) || week.startedIds.includes(occurrenceId)) return null;
   const occurrence = week.distribution.workouts.find((item) => item.id === occurrenceId);
-  return occurrence ? { occurrence, plan: week.plan, mesocycleId: week.record!.mesocycleId, weekStart: week.plan.weekStart } : null;
+  return occurrence ? { occurrence, plan: week.plan, mesocycleId: week.record!.mesocycleId, weekStart: week.plan.weekStart, updatedAt: week.record!.updatedAt } : null;
 }

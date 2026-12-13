@@ -48,6 +48,8 @@ type AutosaveSetRowProps = {
   setTypes: SetTypeOption[];
   repRangeStatusOptions: readonly StatusOption[];
   effortStatusOptions: readonly StatusOption[];
+  lockFormat?: boolean;
+  lockDone?: boolean;
   mode?: "stimulus" | "advanced";
   prefillWeight?: number | null;
   prefillReps?: number | null;
@@ -88,6 +90,7 @@ export function AutosaveSetRow({
   prefillWeight,
   prefillReps,
   prefillRir,
+  lockFormat, lockDone,
 }: AutosaveSetRowProps) {
   const coachPrescription = readPrescription(set.prescription);
   const isCoachPrescription = object(object(set.prescription).current).source === "AI_AUTOREGULATION";
@@ -397,7 +400,7 @@ export function AutosaveSetRow({
             className={`${inputClass} px-2 text-center font-semibold tabular-nums`} aria-label={`Set ${set.setNumber} RIR`} />
         </label>
         <label className={`relative flex min-h-12 cursor-pointer items-center justify-center gap-1 rounded-xl border px-2 text-xs font-bold focus-within:ring-2 focus-within:ring-orange-300 sm:px-3 ${isCompleted ? "border-slate-700 bg-slate-800 text-slate-200" : "border-orange-300 bg-orange-400 text-slate-950"}`}>
-          <input checked={isCompleted} onChange={(event) => setIsCompleted(event.target.checked)} type="checkbox" className="sr-only"
+          <input checked={isCompleted} disabled={lockDone} onChange={(event) => setIsCompleted(event.target.checked)} type="checkbox" className="sr-only"
             aria-label={`Set ${set.setNumber} done`} />
           {isCompleted ? "✓ Done" : "Done"}
         </label>
@@ -546,7 +549,7 @@ export function AutosaveSetRow({
 
         <div className="mt-2">
           <select
-            value={setTypeId}
+            value={setTypeId} disabled={lockFormat}
             onChange={(event) => void handleSetTypeChange(event.target.value)}
             className={smallSelectClass}
             aria-label="Set type"

@@ -351,6 +351,7 @@ export async function buildProgramPrescription(
   return {
     program,
     activeMesocycle,
+    weeklyVersion: approvedOccurrence?.updatedAt.toISOString() ?? null,
     setTypes,
     generationInput,
     generated: {

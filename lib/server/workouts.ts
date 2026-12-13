@@ -1,4 +1,6 @@
 "use server";
+import { readAdaptiveFinish } from "@/lib/coaching/adaptive-finish";
+import { lockWeeklyStart, reconcileAdaptiveFinish } from "@/lib/server/adaptive-finish-reconcile";
 import { ONE_OFF_EQUIVALENT, isOneOffAlternative } from "@/lib/workouts/one-off-alternative";
 import { readPrescription } from "@/lib/coaching/workout-coach-policy";
 import { comparableLoad, type ComparableLoad, type HistoricalLoadSet } from "@/lib/workouts/comparable-load";
@@ -22,7 +24,7 @@ import { getTemplatePrescription } from "@/lib/server/prescriptions";
 import { resolvePreWorkoutCoachProposalForUser } from "@/lib/server/pre-workout-coach";
 import { rememberedTemplateExerciseChoices, type RememberedExerciseChoice } from "@/lib/server/exercise-choice-memory";
 import { readApprovedWeek } from "@/lib/server/weekly-coach-read";
-import { helsinkiDate } from "@/lib/coaching/weekly-coach-calendar";
+import { coachedWeek, helsinkiDate } from "@/lib/coaching/weekly-coach-calendar";
 import { runAutomaticPostWorkoutCoaching } from "@/lib/server/automatic-coaching";
 import { getNextTemplateFromRotation } from "@/lib/templates/rotationSequence";
 import { parseStoredWeeklyPlan } from "@/lib/templates/weeklyPlan";
@@ -358,7 +360,15 @@ export async function deleteWorkoutSession(sessionId: string, _formData?: FormDa
   const session = await prisma.workoutSession.findFirst({ where: { id: sessionId, userId } });
   if (!session) redirect("/log/history");
 
-  await prisma.workoutSession.delete({ where: { id: session.id } });
+  const deleted = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM workout_sessions WHERE id = ${sessionId}::uuid FOR UPDATE`;
+    const current = await tx.workoutSession.findFirst({ where: { id: sessionId, userId }, select: { prescriptionSummary: true } });
+    if (!current) return true;
+    if (readAdaptiveFinish(current.prescriptionSummary)?.credited) return false;
+    await tx.workoutSession.delete({ where: { id: sessionId } });
+    return true;
+  });
+  if (!deleted) redirect(`/log?sessionId=${sessionId}&adaptiveLocked=1`);
   revalidateCompletedWorkoutViews();
   redirect("/log/history");
 }
@@ -383,6 +393,10 @@ export async function startWorkout(formData: FormData) {
   const previousTemplateChoices = await rememberedTemplateExerciseChoices(userId, input.programId, input.templateId);
 
   const session = await prisma.$transaction(async (tx) => {
+    if (input.occurrenceId && (!prescription.weeklyVersion ||
+      !await lockWeeklyStart(tx, userId, input.programId, input.occurrenceId, prescription.weeklyVersion))) {
+      redirect("/log?weeklyChanged=1");
+    }
     const created = await tx.workoutSession.create({
       data: {
         userId,
@@ -502,6 +516,10 @@ export async function startCoachedWorkout(formData: FormData) {
   const { prescription, template, items } = resolved;
 
   const session = await prisma.$transaction(async (tx) => {
+    if (resolved.proposal.weeklyOccurrenceId && (!prescription.weeklyVersion ||
+      !await lockWeeklyStart(tx, userId, prescription.program.id, resolved.proposal.weeklyOccurrenceId, prescription.weeklyVersion))) {
+      redirect("/log?weeklyChanged=1");
+    }
     const claimed = await tx.coachingIntervention.updateMany({
       where: { id: resolved.proposal.interventionId, userId, programId: prescription.program.id, stage: "T2_PRE_WORKOUT", status: "PROPOSED" },
       data: { status: "ACCEPTED", decidedAt: new Date() },
@@ -669,6 +687,7 @@ export async function addWorkoutSet(formData: FormData) {
     },
   });
   if (!existing) redirect("/log");
+  if (readAdaptiveFinish(existing.session.prescriptionSummary)?.itemId === existing.id) redirect(`/log?sessionId=${existing.sessionId}`);
 
   const fallbackSetType = await prisma.setType.findFirst({
     where: { isActive: true, OR: [{ userId: null }, { userId }] },
@@ -715,7 +734,15 @@ export async function removeWorkoutSet(formData: FormData) {
   });
   if (!existing) redirect("/log");
 
-  await prisma.workoutSet.delete({ where: { id: existing.id } });
+  const deleted = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM workout_session_exercises WHERE id = ${existing.sessionExerciseId}::uuid FOR UPDATE`;
+    const current = await tx.workoutSession.findUnique({ where: { id: existing.sessionExercise.sessionId },
+      select: { status: true, prescriptionSummary: true } });
+    if (readAdaptiveFinish(current?.prescriptionSummary)?.itemId === existing.sessionExerciseId && current?.status === "COMPLETED") return false;
+    await tx.workoutSet.deleteMany({ where: { id: existing.id } });
+    return true;
+  });
+  if (!deleted) redirect(`/log?sessionId=${existing.sessionExercise.sessionId}&adaptiveLocked=1`);
   if (existing.sessionExercise.session.status === "COMPLETED") revalidateCompletedWorkoutViews();
   redirect(`/log?sessionId=${existing.sessionExercise.sessionId}`);
 }
@@ -745,6 +772,10 @@ export async function updateSessionExercise(sessionExerciseId: string, formData:
   if (!exercise) redirect(`/log?sessionId=${existing.sessionId}`);
 
   const slotMovementGroupId = existing.templateExercise?.movementGroupId ?? existing.templateExercise?.exercise.movementGroupId ?? existing.exercise.movementGroupId;
+  if (readAdaptiveFinish(existing.session.prescriptionSummary)?.itemId === existing.id) {
+    await prisma.workoutSessionExercise.update({ where: { id: existing.id }, data: { notes: input.notes || null } });
+    redirect(`/log?sessionId=${existing.sessionId}`);
+  }
   if (slotMovementGroupId && exercise.movementGroupId !== slotMovementGroupId) {
     redirect(`/log?sessionId=${existing.sessionId}`);
   }
@@ -826,6 +857,14 @@ export async function finishWorkout(sessionId: string, formData: FormData) {
   const input = finishWorkoutSchema.parse({ notes: formData.get("notes") ?? "" });
 
   const changed = await prisma.$transaction(async (tx) => {
+    const week = coachedWeek();
+    await tx.$queryRaw`SELECT id FROM weekly_coach_plans WHERE user_id = ${userId}::uuid
+      AND program_id = ${session.programId}::uuid AND week_start = ${week.dbWeekStart}::date FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM workout_sessions WHERE id = ${session.id}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM workout_session_exercises WHERE session_id = ${session.id}::uuid ORDER BY id FOR UPDATE`;
+    const current = await tx.workoutSession.findFirst({ where: { id: session.id, userId, status: "DRAFT" } });
+    if (!current) return { count: 0 };
+    const adaptation = await reconcileAdaptiveFinish(tx, current);
     const { _max } = await tx.workoutSet.aggregate({
       where: { isCompleted: true, sessionExercise: { sessionId: session.id } },
       _max: { completedAt: true },
@@ -838,6 +877,7 @@ export async function finishWorkout(sessionId: string, formData: FormData) {
         // to Finish workout for legacy drafts or sessions with no logged sets.
         completedAt: _max.completedAt ?? new Date(),
         notes: input.notes || null,
+        ...adaptation,
         aiAnalysisStatus:
           process.env.AUTO_WORKOUT_ANALYSIS_ENABLED === "false"
             ? "NOT_REQUESTED"
@@ -848,6 +888,7 @@ export async function finishWorkout(sessionId: string, formData: FormData) {
   });
 
   if (!changed.count) redirect(`/log?sessionId=${session.id}`);
+  revalidatePath("/plan/week");
   after(async () => {
     await runAutomaticPostWorkoutCoaching(session.id, userId);
   });

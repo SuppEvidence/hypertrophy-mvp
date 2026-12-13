@@ -1,5 +1,6 @@
 "use server";
 
+import { readAdaptiveFinish } from "@/lib/coaching/adaptive-finish";
 import { summarizeWorkoutTiming, weeklyDoseBand } from "@/lib/coaching/weekly-adaptation";
 import { reconcileWeeklyDose } from "@/lib/coaching/weekly-dose-reconcile";
 import { weeklyDoseReviewProblems } from "@/lib/coaching/weekly-dose-reviews";
@@ -211,6 +212,12 @@ export async function getWeeklyCoachView(requestedWeek?: string) {
     weekEffectiveTotal: baseline.sessions.reduce((sum, row) => sum + row.effectiveSets, 0) + (allocated?.workouts ?? plan?.workouts ?? []).filter((day) => !missedIds.includes(day.id) && !completedIds.includes(day.id)).reduce((sum, day) => sum + day.items.reduce((n, item) => n + item.setTypeIds.reduce((v, id) => v + (multiplier.get(id) ?? 0), 0), 0), 0),
     setTypeNames: Object.fromEntries(prescription?.setTypes.map((row) => [row.id, row.name]) ?? []),
     priorityChecks: displayPlan ? auditWeeklyPriorities(priorityRows) : [],
+    adaptiveChanges: displayPlan?.adaptiveChanges ?? [],
+    adaptiveTrials: sessions.flatMap(session => {
+      const record = session.status === "COMPLETED" ? readAdaptiveFinish(session.prescriptionSummary) : null;
+      return record?.kind === "TRIAL" && record.done ? [{ id: session.id, exerciseId: record.exerciseId,
+        date: helsinkiDate(session.performedAt), sets: record.done, reason: record.reason }] : [];
+    }),
     exerciseIssues, availableExercises: availableExercises.filter((row) => !row.avoided).map((row) => ({
       id: row.id, name: row.name, movementGroupId: row.movementGroupId })),
     slotMovements: Object.fromEntries(prescription ? weeklyCandidates(prescription).map((row) => [row.id, row.movementGroupId]) : []),
@@ -275,7 +282,10 @@ export async function generateWeeklyCoachAction(formData: FormData) {
         weekStart: { lt: weekStart } },
       orderBy: { weekStart: "desc" },
     }) : null;
-    const previousPlan = previous && (parseWeeklyCoachPlan(previous.allocation) ?? parseWeeklyCoachPlan(previous.proposal));
+    const previousAllocation = previous && parseWeeklyCoachPlan(previous.allocation);
+    const previousPlan = previous && (previousAllocation?.adaptiveChanges?.length
+      ? parseWeeklyCoachPlan(previous.proposal)
+      : previousAllocation ?? parseWeeklyCoachPlan(previous.proposal));
     const priorSessions = previousPlan ? await prisma.workoutSession.findMany({ where: { userId, programId: program.id,
       status: "COMPLETED", performedAt: { gte: coachedWeek(new Date(previous!.weekStart.getTime() + 43_200_000)).start,
         lt: coachedWeek(new Date(previous!.weekStart.getTime() + 43_200_000)).end } },
@@ -283,7 +293,7 @@ export async function generateWeeklyCoachAction(formData: FormData) {
       select: { prescriptionSummary: true, exercises: { orderBy: { sortOrder: "asc" }, select: { exerciseId: true, templateExerciseId: true, exerciseChoiceIntent: true,
         sets: { where: { isCompleted: true }, orderBy: { setNumber: "asc" }, select: { setTypeId: true } } } } },
     }) : [];
-    const carried = previousPlan && previousPlan.workouts.filter(day => !parseMissedOccurrenceIds(previous?.missedIds).includes(day.id)).length === availability.length ? carryForwardWeek({ previous: previousPlan, weekStart: weekStartText, availability,
+    const carried = previousPlan && previousPlan.workouts.filter(day => !parseMissedOccurrenceIds(previous?.missedIds).includes(day.id)).length === availability.length && !previousAllocation?.adaptiveChanges?.length ? carryForwardWeek({ previous: previousPlan, weekStart: weekStartText, availability,
       templates: templateIds, candidates, exercises: exercises.filter((row) => !row.avoided), regularSetTypeIds: normalIds,
       introducibleSetTypeIdsByExercise: introducible,
       missedIds: parseMissedOccurrenceIds(previous?.missedIds),
@@ -395,7 +405,7 @@ Plan the remaining hypertrophy workouts for this week. Completed sessions are fi
             slug: row.slug, regular: normalIds.includes(row.id) })), priorDoseAssessment, recent, metrics, startingWeek: carried ? { ...carried, lineage: undefined, manualSetTypeOverrides: undefined } : null, previousWeekReference: !carried && previousPlan ? previousPlan.workouts.filter(day => !parseMissedOccurrenceIds(previous?.missedIds).includes(day.id)).map(({date, templateId, items}) => ({date, templateId, items: items.map(({exerciseId, sets, setTypeIds}) => ({exerciseId, sets, setTypeIds}))})) : undefined }) },
       ];
       const response = await getOpenAIClient().responses.parse({ ...aiConfig.request,
-        input: modelInput, text: { format: zodTextFormat(carried ? WeeklyCoachDeltaSchema.extend({ restDates: z.array(z.iso.date()).max(7), doseReviews: z.array(WeeklyDoseReviewSchema).max(200), exerciseChanges: z.array(WeeklyExerciseChangeSchema).max(40) }) : WeeklyCoachPlanSchema.omit({ userEdited: true, lineage: true, manualSetTypeOverrides: true, availability: true }).extend({ doseReviews: z.array(WeeklyDoseReviewSchema).max(200), exerciseChanges: z.array(WeeklyExerciseChangeSchema).max(40) }),
+        input: modelInput, text: { format: zodTextFormat(carried ? WeeklyCoachDeltaSchema.extend({ restDates: z.array(z.iso.date()).max(7), doseReviews: z.array(WeeklyDoseReviewSchema).max(200), exerciseChanges: z.array(WeeklyExerciseChangeSchema).max(40) }) : WeeklyCoachPlanSchema.omit({ userEdited: true, lineage: true, manualSetTypeOverrides: true, availability: true, adaptiveChanges: true }).extend({ doseReviews: z.array(WeeklyDoseReviewSchema).max(200), exerciseChanges: z.array(WeeklyExerciseChangeSchema).max(40) }),
           carried ? "weekly_coach_delta" : "weekly_coach_plan") },
       }, aiConfig.options);
       logCoachingModelUsage(aiConfig, response, started);
@@ -659,7 +669,10 @@ export async function editWeeklyPlanSetsAction(formData: FormData) {
   const saved = parseCompletedBaseline(record.completedBaseline);
   const currentBaseline = approved ? null : await currentCompletedBaseline(userId, week);
   const sessions = await currentWeekSessions(userId, record.programId, week);
-  const lockedIds = new Set([...parseMissedOccurrenceIds(record.missedIds), ...sessions.map((session) => weeklyOccurrenceFromSummary(session.prescriptionSummary) ?? "")]);
+  const lockedIds = new Set([...parseMissedOccurrenceIds(record.missedIds), ...sessions.flatMap(session => {
+    const marker = session.status === "DRAFT" ? readAdaptiveFinish(session.prescriptionSummary) : null;
+    return [weeklyOccurrenceFromSummary(session.prescriptionSummary) ?? "", marker?.kind === "MOVE" ? marker.sourceDayId : ""];
+  })]);
   if (!approved && (!saved || saved.signature !== currentBaseline?.signature ||
       !canReviewWithSessions(sessions))) {
     redirect(plannerUrl(week.weekStart, "error=This%20week%20changed.%20Run%20the%20review%20again."));
@@ -728,7 +741,10 @@ export async function rescheduleWeeklyPlanAction(formData: FormData) {
   const [sessions, baseline] = await Promise.all([currentWeekSessions(userId, record.programId, week), currentCompletedBaseline(userId, week)]);
   const adjusted = rescheduleWeeklyOccurrence(plan, {
     occurrenceId: String(formData.get("occurrenceId") ?? ""), date: String(formData.get("date") ?? ""), minutes: Number(formData.get("minutes")),
-    today: week.today, lockedIds: new Set([...parseMissedOccurrenceIds(record.missedIds), ...sessions.map((session) => weeklyOccurrenceFromSummary(session.prescriptionSummary) ?? "")]),
+    today: week.today, lockedIds: new Set([...parseMissedOccurrenceIds(record.missedIds), ...sessions.flatMap(session => {
+      const marker = session.status === "DRAFT" ? readAdaptiveFinish(session.prescriptionSummary) : null;
+      return [weeklyOccurrenceFromSummary(session.prescriptionSummary) ?? "", marker?.kind === "MOVE" ? marker.sourceDayId : ""];
+    })]),
     occupiedDates: new Set([...baseline.sessions.map((session) => session.date), ...sessions.map((session) => helsinkiDate(session.performedAt))]),
   });
   if (!adjusted) return fail("Choose an unlogged day in this week and enter 20–120 minutes for an empty day. Started and missed workouts are locked.");
@@ -748,6 +764,8 @@ export async function markWeeklyOccurrenceMissedAction(formData: FormData) {
   const occurrenceId = String(formData.get("occurrenceId") ?? "");
   if (!record || !plan?.workouts.some((day) => day.id === occurrenceId)) redirect(plannerUrl(week.weekStart, "error=Workout%20not%20found."));
   const sessions = await currentWeekSessions(userId, record.programId, week);
+  if (sessions.some(session => session.status === "DRAFT" && readAdaptiveFinish(session.prescriptionSummary)?.kind === "MOVE" &&
+      readAdaptiveFinish(session.prescriptionSummary)?.sourceDayId === occurrenceId)) redirect(plannerUrl(week.weekStart, "error=" + encodeURIComponent("Finish the current workout before changing the source of moved sets.")));
   if (sessions.some((session) => weeklyOccurrenceFromSummary(session.prescriptionSummary) === occurrenceId)) redirect(plannerUrl(week.weekStart, "error=This%20workout%20has%20already%20started."));
   const existingMissed = parseMissedOccurrenceIds(record.missedIds);
   if (existingMissed.includes(occurrenceId)) redirect(plannerUrl(week.weekStart));
@@ -756,7 +774,11 @@ export async function markWeeklyOccurrenceMissedAction(formData: FormData) {
   const catalog = await prisma.exercise.findMany({ where: { ...activeExerciseWhere(userId) }, select: { id: true, movementGroupId: true } });
   const regularTypes = await prisma.setType.findMany({ where: { isActive: true, OR: [{ userId: null }, { userId }], isIntensifier: false }, select: { id: true, name: true, slug: true, multiplier: true } });
   const startedIds = sessions.map((session) => weeklyOccurrenceFromSummary(session.prescriptionSummary)).filter((id): id is string => Boolean(id));
-  const redistributed = reallocateMissedWeeklyWork(currentPlan, [occurrenceId], startedIds, new Map(catalog.map((item) => [item.id, item.movementGroupId])),
+  const reservedTransfers = sessions.flatMap(session => {
+    const marker = session.status === "DRAFT" ? readAdaptiveFinish(session.prescriptionSummary) : null;
+    return marker?.kind === "MOVE" ? [marker.sourceDayId] : [];
+  });
+  const redistributed = reallocateMissedWeeklyWork(currentPlan, [occurrenceId], [...startedIds, ...reservedTransfers], new Map(catalog.map((item) => [item.id, item.movementGroupId])),
     new Set(regularTypes.filter((row) => !isEdtSetType(row) && Math.abs(Number(row.multiplier) - 1) < .001).map((row) => row.id)), existingMissed, week.today);
   const updatedAllocation = WeeklyCoachPlanSchema.safeParse({ ...currentPlan, workouts: redistributed.workouts });
   if (!updatedAllocation.success) redirect(plannerUrl(week.weekStart, "error=Could%20not%20redistribute%20these%20sets.%20The%20saved%20week%20was%20kept."));

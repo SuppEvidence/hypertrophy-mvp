@@ -1,5 +1,6 @@
 "use server";
 
+import { readAdaptiveFinish } from "@/lib/coaching/adaptive-finish";
 import { isOneOffAlternative } from "@/lib/workouts/one-off-alternative";
 import { requireUserId } from "@/lib/auth/user";
 import { prisma } from "@/lib/db/prisma";
@@ -91,8 +92,8 @@ export async function autosaveWorkoutSetCore(
         },
       },
       select: {
-        isCompleted: true,
-        sessionExercise: { select: { exerciseChoiceIntent: true } },
+        isCompleted: true, setTypeId: true,
+        sessionExercise: { select: { id: true, exerciseChoiceIntent: true, session: { select: { status: true, prescriptionSummary: true } } } },
       },
     });
     if (!previous)
@@ -126,6 +127,12 @@ export async function autosaveWorkoutSetCore(
         return { ok: false as const, error: "Set format is unavailable." };
     }
     const isCompleted = Boolean(payload.isCompleted);
+    const adaptive = readAdaptiveFinish(previous.sessionExercise.session.prescriptionSummary);
+    if (adaptive?.itemId === previous.sessionExercise.id &&
+        (setTypeId !== previous.setTypeId || (previous.sessionExercise.session.status === "COMPLETED" &&
+          Boolean(adaptive.credited) && isCompleted !== previous.isCompleted))) {
+      return { ok: false as const, error: "This set is linked to the weekly plan." };
+    }
     const result = await tx.workoutSet.updateMany({
       where: {
         id: setId,

@@ -11,6 +11,8 @@ type PageProps = {
     sessionId?: string;
     occurrenceId?: string;
     planSource?: string;
+    weeklyChanged?: string;
+    adaptiveLocked?: string;
   }>;
 };
 
@@ -20,6 +22,8 @@ export default async function LogPage({ searchParams }: PageProps) {
   return (
     <div className="space-y-5">
       <PageHeader title="Train" />
+      {params.weeklyChanged ? <p role="status" className="text-sm text-amber-200">The weekly workout changed or is reserved for a move. Open the current plan or finish the active workout first.</p> : null}
+      {params.adaptiveLocked ? <p role="status" className="text-sm text-amber-200">These sets are linked to work already moved in the weekly plan.</p> : null}
       <WorkoutLogger data={data} />
     </div>
   );

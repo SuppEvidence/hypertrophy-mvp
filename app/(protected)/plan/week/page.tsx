@@ -73,6 +73,18 @@ export default async function WeeklyCoachPage({ searchParams }: { searchParams: 
         {view.plan.availability?.some(day => !view.plan?.workouts.some(workout => workout.date === day.date)) ? <p className="text-sm text-slate-400">
           Available, no workout scheduled: {view.plan.availability.filter(day => !view.plan?.workouts.some(workout => workout.date === day.date)).map(day => day.date.slice(5)).join(", ")}.
         </p> : null}
+        {view.adaptiveChanges.length ? <div className="rounded-lg border border-slate-800 p-3 text-xs text-slate-300">
+          <p className="font-semibold">Work moved after logging</p>
+          {view.adaptiveChanges.map(change => <p key={change.sessionId} className="mt-1">
+            {change.sets} × {view.exerciseNames[change.exerciseId] ?? "Exercise"} · {change.from} → {change.to}{change.released ? " · later workout no longer needed" : ""}
+          </p>)}
+        </div> : null}
+        {view.adaptiveTrials.length ? <div className="rounded-lg border border-slate-800 p-3 text-xs text-slate-300">
+          <p className="font-semibold">Extra work trialed</p>
+          {view.adaptiveTrials.map(trial => <p key={trial.id} className="mt-1">
+            {trial.date} · {trial.sets} × {view.exerciseNames[trial.exerciseId] ?? "Exercise"}. Review local recovery and performance at the next exposure.
+          </p>)}
+        </div> : null}
         {view.proposalStale ? <p className="text-sm text-amber-200">Your logged workouts or available dates changed since this proposal. These proposal totals use completed work from the review time. Run the review again before approval.</p> : null}
         {view.status === "PROPOSED" && view.exerciseIssues.length ? <p className="rounded-lg border border-amber-500/30 p-3 text-sm text-amber-100">
           {view.exerciseIssues.length} exercise {view.exerciseIssues.length === 1 ? "choice needs" : "choices need"} your decision. Exercises marked Avoid can be explicitly accepted; an unavailable exercise must be replaced before approval. The muscle estimates omit unavailable exercises until they are replaced.

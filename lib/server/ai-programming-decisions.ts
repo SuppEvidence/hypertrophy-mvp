@@ -1,5 +1,7 @@
 "use server";
 
+import { readAdaptiveFinish } from "@/lib/coaching/adaptive-finish";
+
 import { createFollowUp, followUpFromForm, volumeFollowUpExpectation, followUpSchema } from "@/lib/coaching/decision-follow-up";
 import { helsinkiDate as followUpToday } from "@/lib/coaching/weekly-coach-calendar";
 import { getLocalRecoveryContext } from "./local-recovery";
@@ -421,6 +423,7 @@ async function buildProgrammingContext(userId: string) {
           id: true,
           performedAt: true,
           aiAnalysis: true,
+          prescriptionSummary: true,
           exercises: {
             select: {
               id: true,
@@ -779,6 +782,11 @@ async function buildProgrammingContext(userId: string) {
       currentMuscleVolumes,
       currentMovementVolumes,
       approvedWeek,
+      adaptiveFinishHistory: recentSessions.flatMap(session => {
+        const marker = readAdaptiveFinish(session.prescriptionSummary);
+        return marker?.done ? [{ date: dateOnly(session.performedAt), kind: marker.kind, exerciseId: marker.exerciseId,
+          sets: marker.done, creditedTransfer: marker.credited ?? 0, reason: marker.reason }] : [];
+      }).slice(0, 8),
       templateMovementDoses: [...plannedMovementSets].map(([movementPatternId, weeklyEffectiveSets]) => ({ movementPatternId, weeklyEffectiveSets })),
       prescribedSlots: prescription.generated.items.filter((row) => !row.isMesocycleSuppressed).map((row) => ({
         exercise: row.exerciseName, template: row.templateName, movementPatternId: row.movementGroupId,
@@ -867,6 +875,7 @@ CURRENT TASK
 - Assess EVERY configured muscle against its outcome priority: SPECIALIZE, GROW, MAINTAIN, or INDIRECT_ONLY.
 - Upper, Mid, and Lower chest are separate coaching targets. Their exercise classification is an emphasis proxy, not exclusive anatomical recruitment or three independent recovery budgets. Chest (unclassified) is legacy or manually unassigned work; do not add it to a chest-region dose or infer that old total-chest targets prove a region-specific response.
 - Use intraMesocycleCircumferences (including OPTIONAL_CHECKIN observations) as supporting evidence of the current block response. Compare dated observations to the baseline when available, or clearly identify a first-observation reference when it is missing. Account for elapsed days, measurement noise, fat loss/gain, glycogen/water and measurement consistency. Flat circumference over a short interval is not failed stimulus; an isolated increase is not proof of growth. Cross-check execution, performance, recovery and completed dose before suggesting any volume change. Aggregate chest, shoulder, arm and thigh measurements cannot identify individual regional muscles or prove secondary-contribution fractions. Mention these observations only when they materially affect confidence or a recommendation.
+- adaptiveFinishHistory distinguishes moved work from actual add-on trials. Work moved and credited is a schedule change, not dose escalation. Use the actual logs once. Check subsequent comparable exposure performance and local tolerance before recommending any persistent increase; having extra time or logging one trial is not enough.
 - Infer an individualized useful dose RANGE from current execution, stimulus, symptoms, recovery, body-composition context, historical response, and evidence quality. The range is coach-owned—not a user-set quota.
 - Previous estimated ranges and the activation baseline are evidence, NOT hard bounds. Revise the estimates when justified. The 0–60 validation ceiling is an application sanity check, not a physiological recommendation. Changing an estimate does not change training.
 - Produce 0 to 5 decision cards only where user approval is useful. Do not create a card merely to say that a muscle is on track; record that in assessments instead.

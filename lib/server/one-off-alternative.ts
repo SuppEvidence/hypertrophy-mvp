@@ -1,5 +1,6 @@
 "use server";
 
+import { readAdaptiveFinish } from "@/lib/coaching/adaptive-finish";
 import { readClassification } from "@/lib/coaching/exercise-classification";
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
@@ -39,6 +40,7 @@ export async function setOneOffAlternative(
       where: { id: sessionExerciseId, session: { userId, status: "DRAFT" } },
       include: {
         sets: true,
+        session: { select: { prescriptionSummary: true } },
         exercise: {
           select: { primaryMuscles: { select: { muscleId: true } } },
         },
@@ -46,6 +48,8 @@ export async function setOneOffAlternative(
     });
     if (!item)
       return { ok: false as const, error: "Workout is no longer editable." };
+    if (readAdaptiveFinish(item.session.prescriptionSummary)?.itemId === item.id)
+      return { ok: false as const, error: "Use the exercise shown for this adaptive set." };
     if (isOneOffAlternative(item.exerciseChoiceIntent) === enabled)
       return { ok: true as const };
     if (
