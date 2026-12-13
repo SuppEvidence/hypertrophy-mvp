@@ -781,6 +781,7 @@ model WorkoutSet {
   painNote          String?        @map("pain_note")
   startedAt          DateTime?      @map("started_at")
   endedAt            DateTime?      @map("ended_at")
+  completedAt       DateTime?      @map("completed_at")
   intensifierDetails Json?          @map("intensifier_details")
   prescription      Json?
   createdAt         DateTime @default(now()) @map("created_at")

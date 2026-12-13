@@ -825,18 +825,26 @@ export async function finishWorkout(sessionId: string, formData: FormData) {
   if (!session) redirect("/log");
   const input = finishWorkoutSchema.parse({ notes: formData.get("notes") ?? "" });
 
-  const changed = await prisma.workoutSession.updateMany({
-    where: { id: session.id, userId, status: "DRAFT" },
-    data: {
-      status: "COMPLETED",
-      completedAt: new Date(),
-      notes: input.notes || null,
-      aiAnalysisStatus:
-        process.env.AUTO_WORKOUT_ANALYSIS_ENABLED === "false"
-          ? "NOT_REQUESTED"
-          : "PENDING",
-      aiAnalysisError: null,
-    },
+  const changed = await prisma.$transaction(async (tx) => {
+    const { _max } = await tx.workoutSet.aggregate({
+      where: { isCompleted: true, sessionExercise: { sessionId: session.id } },
+      _max: { completedAt: true },
+    });
+    return tx.workoutSession.updateMany({
+      where: { id: session.id, userId, status: "DRAFT" },
+      data: {
+        status: "COMPLETED",
+        // The last recorded Done action marks the end of training. Fall back
+        // to Finish workout for legacy drafts or sessions with no logged sets.
+        completedAt: _max.completedAt ?? new Date(),
+        notes: input.notes || null,
+        aiAnalysisStatus:
+          process.env.AUTO_WORKOUT_ANALYSIS_ENABLED === "false"
+            ? "NOT_REQUESTED"
+            : "PENDING",
+        aiAnalysisError: null,
+      },
+    });
   });
 
   if (!changed.count) redirect(`/log?sessionId=${session.id}`);

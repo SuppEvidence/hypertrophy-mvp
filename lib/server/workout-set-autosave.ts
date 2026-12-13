@@ -125,6 +125,7 @@ export async function autosaveWorkoutSetCore(
       if (!type)
         return { ok: false as const, error: "Set format is unavailable." };
     }
+    const isCompleted = Boolean(payload.isCompleted);
     const result = await tx.workoutSet.updateMany({
       where: {
         id: setId,
@@ -137,7 +138,12 @@ export async function autosaveWorkoutSetCore(
         reps: oneOff ? null : reps,
         rir,
         setTypeId,
-        isCompleted: Boolean(payload.isCompleted),
+        isCompleted,
+        // A Done transition is separate from the optional set timer. Editing
+        // a checked set must not move its completion time.
+        ...(previous.isCompleted !== isCompleted
+          ? { completedAt: isCompleted ? new Date() : null }
+          : {}),
         ...legacyPainUpdate,
         ...(oneOff
           ? {
@@ -150,7 +156,7 @@ export async function autosaveWorkoutSetCore(
     return {
       ok: result.count === 1,
       evaluate:
-        !oneOff && (previous.isCompleted || Boolean(payload.isCompleted)),
+        !oneOff && (previous.isCompleted || isCompleted),
     };
   });
   if (!saved.ok)
