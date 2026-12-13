@@ -22,7 +22,7 @@ export function readMaintenanceBases(value: unknown): Record<string, string> {
 }
 
 export type PriorityDoseRow = {
-  id: string; name: string; priority: string; target: number; weekly: number;
+  id: string; name: string; priority: string; target: number; lower?: number; upper?: number; weekly: number;
   directRemaining: number; secondaryRemaining: number; maintenanceBasis?: string; doseReason?: string | null;
 };
 export type PriorityCheck = { muscleId: string; code: string; message: string };
@@ -31,10 +31,10 @@ export type PriorityCheck = { muscleId: string; code: string; message: string };
 export function auditWeeklyPriorities(rows: PriorityDoseRow[]): PriorityCheck[] {
   const checks: PriorityCheck[] = [];
   const growth = rows.filter((row) => row.priority === "SPECIALIZE" || row.priority === "GROW");
-  const short = growth.filter((row) => row.weekly < row.target - .1);
+  const short = growth.filter((row) => row.weekly < (row.lower ?? row.target) - .1);
   for (const row of short) {
     if (!row.doseReason?.trim()) checks.push({ muscleId: row.id, code: "UNEXPLAINED_PRIORITY_SHORTFALL",
-      message: `${row.name} is ${(row.target - row.weekly).toFixed(1)} effective sets below prescription without an allocation explanation.` });
+      message: `${row.name} is ${((row.lower ?? row.target) - row.weekly).toFixed(1)} effective sets below the working range without an allocation explanation.` });
   }
   for (const row of rows) {
     if (row.priority === "INDIRECT_ONLY" && row.directRemaining > .1) checks.push({ muscleId: row.id,
@@ -44,14 +44,14 @@ export function auditWeeklyPriorities(rows: PriorityDoseRow[]): PriorityCheck[] 
       checks.push({ muscleId: row.id, code: "UNREVIEWED_MAINTENANCE_BUDGET",
         message: `${row.name}'s maintenance prescription has not been established as a necessary dose. With growth work underfilled, review whether its additional primary work can be reduced in a monitored trial; do not remove useful shared priority work.` });
     }
-    if (row.priority === "MAINTAIN" && row.weekly > row.target + .1 && row.directRemaining > .1 && short.length) {
+    if (row.priority === "MAINTAIN" && row.weekly > (row.upper ?? row.target) + .1 && row.directRemaining > .1 && short.length) {
       checks.push({ muscleId: row.id, code: "MAINTENANCE_SURPLUS_WITH_PRIORITY_GAP",
-        message: `${row.name} is ${(row.weekly - row.target).toFixed(1)} sets above its maintenance prescription while ${short.map((muscle) => muscle.name).join(", ")} remain below prescription. Review its ${row.directRemaining.toFixed(1)} primary / ${row.secondaryRemaining.toFixed(1)} secondary remaining sets before accepting the tradeoff; shared priority work may be necessary.` });
+        message: `${row.name} is ${(row.weekly - (row.upper ?? row.target)).toFixed(1)} sets above its maintenance range while ${short.map((muscle) => muscle.name).join(", ")} remain below prescription. Review its ${row.directRemaining.toFixed(1)} primary / ${row.secondaryRemaining.toFixed(1)} secondary remaining sets before accepting the tradeoff; shared priority work may be necessary.` });
     }
-    if ((row.priority === "SPECIALIZE" || row.priority === "GROW") && row.weekly > row.target + .1 &&
+    if ((row.priority === "SPECIALIZE" || row.priority === "GROW") && row.weekly > (row.upper ?? row.target) + .1 &&
         short.some((muscle) => muscle.id !== row.id) && !row.doseReason?.trim()) {
       checks.push({ muscleId: row.id, code: "UNEXPLAINED_GROWTH_TRADEOFF",
-        message: `${row.name} exceeds prescription while another growth priority is underfilled. Explain why this extra allocation is more useful or unavoidable.` });
+        message: `${row.name} exceeds its working range while another growth priority is underfilled. Explain why this extra allocation is more useful or unavoidable.` });
     }
   }
   return checks;

@@ -33,10 +33,10 @@ export default async function WeeklyCoachPage({ searchParams }: { searchParams: 
       <Card className="space-y-3">
         <h2 className="font-semibold text-slate-100">Week of {view.weekStart} · {view.program.name}</h2>
         {view.isUpcoming ? <p className="text-sm text-sky-200">{view.weekOptions.currentWeekCompleted ? "All this week’s planned workouts are completed, so next week is available early. " : "Planning ahead. "}The upcoming plan becomes active in Train on Monday. Only work completed within the selected week counts toward its dose.</p> : null}
-        <p className="text-sm text-slate-400">The coach preserves the established workout structure within this mesocycle, adjusting dose before changing exercises. Templates provide the starting framework when no approved week is available. Set your actual training availability and time limits. Exercise preferences, mesocycle priorities, recent workouts and metrics are read from the app.</p>
+        <p className="text-sm text-slate-400">The coach preserves the established workout structure within this mesocycle, adjusting dose before changing exercises. Templates provide the starting framework when no approved week is available. Mark all days you can train and the minutes you can spend. The coach may leave a day open or consolidate work to use those minutes better. Exercise preferences, mesocycle priorities, recent workouts and metrics are read from the app.</p>
         {view.completedSessions.length ? <div className="text-sm text-slate-300"><p className="font-semibold text-slate-200">Already completed in this selected week</p>
           {view.completedSessions.map((session) => <p key={session.id}>{session.date} · {view.templates.find((row) => row.id === session.templateId)?.name ?? "Workout"} · {session.physicalSets} physical / {session.effectiveSets.toFixed(1)} effective sets</p>)}
-          <p className="mt-1 text-xs text-slate-400">These logged sets count toward the week&apos;s muscle doses. The coach plans only the dates you select below.</p>
+          <p className="mt-1 text-xs text-slate-400">These logged sets count toward the week&apos;s muscle doses. The coach can choose from the dates you select below.</p>
         </div> : null}
         {!view.canGenerate ? <p className="text-sm text-amber-200">Finish the current draft or use the approved weekly plan to mark a missed workout. Started weekly occurrences remain fixed.</p> : (
           <form action={generateWeeklyCoachAction} className="space-y-3">
@@ -46,15 +46,16 @@ export default async function WeeklyCoachPage({ searchParams }: { searchParams: 
               {weekdays.map((name, index) => {
                 const date = new Date(monday); date.setUTCDate(date.getUTCDate() + index);
                 const isoDate = date.toISOString().slice(0, 10);
+                const saved = view.savedAvailability?.find(day => day.date === isoDate);
                 const unavailable = isoDate < view.today || view.completedSessions.some((session) => session.date === isoDate);
                 return <div key={name} className="rounded-xl border border-slate-800 bg-slate-950 p-2">
-                  <label className="flex items-center gap-2 text-sm text-slate-200"><input name={`available:${index}`} type="checkbox" disabled={unavailable} defaultChecked={!unavailable && (index === 0 || index === 2 || index === 4)} />{name} · {date.toISOString().slice(5, 10)}{unavailable ? " · completed or past" : ""}</label>
-                  <label className="mt-2 block text-xs text-slate-400">Minutes available<input name={`minutes:${index}`} type="number" min="20" max="120" defaultValue="60" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 p-2 text-slate-100" /></label>
+                  <label className="flex items-center gap-2 text-sm text-slate-200"><input name={`available:${index}`} type="checkbox" disabled={unavailable} defaultChecked={!unavailable && (view.savedAvailability ? Boolean(saved) : index === 0 || index === 2 || index === 4)} />{name} · {date.toISOString().slice(5, 10)}{unavailable ? " · completed or past" : ""}</label>
+                  <label className="mt-2 block text-xs text-slate-400">Minutes available<input name={`minutes:${index}`} type="number" min="20" max="120" defaultValue={saved?.minutes ?? 60} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 p-2 text-slate-100" /></label>
                 </div>;
               })}
             </div>
             <label className="block text-sm text-slate-300">Other known constraints for the selected week
-              <textarea name="constraints" maxLength={1000} rows={3} placeholder="Equipment unavailable, travel, sore joints, exercise preferences, unusually short sessions…" className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-slate-100" />
+              <textarea name="constraints" maxLength={1000} rows={3} placeholder="Equipment unavailable, travel, sore joints, exercise preferences, a required number of sessions…" className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-slate-100" />
             </label>
             <Button type="submit" pendingText="Planning the week…" variant="secondary">{query.error ? "Retry weekly review" : "Review whole week with coach"}</Button>
             <ReviewProgress label="Planning the week…" />
@@ -69,6 +70,9 @@ export default async function WeeklyCoachPage({ searchParams }: { searchParams: 
           {view.plan.userEdited ? <p className="mt-1">Includes your edits after the review.</p> : null}
           {view.missedIds.length ? <p className="mt-1">Missed-session redistribution is included in the remaining plan below.</p> : null}
         </div>
+        {view.plan.availability?.some(day => !view.plan?.workouts.some(workout => workout.date === day.date)) ? <p className="text-sm text-slate-400">
+          Available, no workout scheduled: {view.plan.availability.filter(day => !view.plan?.workouts.some(workout => workout.date === day.date)).map(day => day.date.slice(5)).join(", ")}.
+        </p> : null}
         {view.proposalStale ? <p className="text-sm text-amber-200">Your logged workouts or available dates changed since this proposal. These proposal totals use completed work from the review time. Run the review again before approval.</p> : null}
         {view.status === "PROPOSED" && view.exerciseIssues.length ? <p className="rounded-lg border border-amber-500/30 p-3 text-sm text-amber-100">
           {view.exerciseIssues.length} exercise {view.exerciseIssues.length === 1 ? "choice needs" : "choices need"} your decision. Exercises marked Avoid can be explicitly accepted; an unavailable exercise must be replaced before approval. The muscle estimates omit unavailable exercises until they are replaced.

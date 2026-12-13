@@ -40,6 +40,7 @@ export const WeeklyCoachPlanSchema = z.object({
     sourceWeek: z.iso.date().nullable(),
     changedWorkoutDates: z.array(z.iso.date()).max(7),
   }).optional(),
+  availability: z.array(z.object({ date: z.iso.date(), minutes: z.number().int().min(20).max(120) })).max(7).optional(),
   workouts: z.array(WeeklyCoachWorkoutSchema).min(1).max(7),
 });
 export type WeeklyCoachPlan = z.infer<typeof WeeklyCoachPlanSchema>;
@@ -51,6 +52,7 @@ export const WeeklyCoachDeltaSchema = z.object({
   summary: z.string().max(1800),
   doseReviews: z.array(WeeklyDoseReviewSchema).max(200).optional(),
   exerciseChanges: z.array(WeeklyExerciseChangeSchema).max(40).optional(),
+  restDates: z.array(z.iso.date()).max(7).optional(),
   changes: z.array(z.object({
     date: z.iso.date(),
     templateId: z.string().uuid(),
@@ -121,7 +123,7 @@ export function validateWeeklyCoachPlan(plan: WeeklyCoachPlan, input: {
     weeklyMuscles.set(id, (weeklyMuscles.get(id) ?? 0) + sets);
     completedTotals.set(id, (completedTotals.get(id) ?? 0) + sets);
   }
-  if (plan.workouts.length !== input.availability.length) errors.push("Every available day needs exactly one workout.");
+  if (!plan.workouts.length) errors.push("Schedule at least one workout in the selected week.");
   for (const workout of plan.workouts) {
     if (!dates.has(workout.date) || seen.has(workout.date) || input.excludedDates?.includes(workout.date)) errors.push("Workout date is unavailable, completed, or repeated.");
     seen.add(workout.date);

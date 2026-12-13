@@ -108,8 +108,11 @@ export function applyWeeklyCoachDelta(base: WeeklyCoachPlan, delta: WeeklyCoachD
   const days = new Map(base.workouts.map((day) => [day.date, day]));
   if (new Set(delta.changes.map((change) => change.date)).size !== delta.changes.length ||
       delta.changes.some((change) => !days.has(change.date))) return null;
+  const restDates = new Set(delta.restDates ?? []);
+  if (restDates.size !== (delta.restDates?.length ?? 0) || restDates.size >= days.size ||
+      [...restDates].some(date => !days.has(date)) || delta.changes.some(change => restDates.has(change.date))) return null;
   const changes = new Map(delta.changes.map((change) => [change.date, change]));
-  return { ...base, summary: delta.summary, doseReviews: delta.doseReviews, exerciseChanges: delta.exerciseChanges, userEdited: false, workouts: base.workouts.map((day) => {
+  return { ...base, summary: delta.summary, doseReviews: delta.doseReviews, exerciseChanges: delta.exerciseChanges, userEdited: false, workouts: base.workouts.filter(day => !restDates.has(day.date)).map((day) => {
     const change = changes.get(day.date);
     return change ? { ...day, templateId: change.templateId, rationale: change.rationale, estimatedMinutes: change.estimatedMinutes ?? null, items: change.items } : day;
   }) };

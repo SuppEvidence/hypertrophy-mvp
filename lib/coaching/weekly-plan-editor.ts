@@ -24,7 +24,10 @@ export function rescheduleWeeklyOccurrence(plan: WeeklyCoachPlan, input: {
   const minutes = target?.durationMinutes ?? input.minutes;
   if (!Number.isInteger(minutes) || minutes < 20 || minutes > 120) return null;
   const dateChanges = new Map([[source.date, input.date], ...(target ? [[target.date, source.date] as const] : [])]);
-  return { ...plan, userEdited: true, doseReviews: undefined,
+  const availability = plan.availability ? new Map(plan.availability.map(day => [day.date, day.minutes])) : null;
+  availability?.set(input.date, minutes);
+  return { ...plan, availability: availability ? [...availability].sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, minutes]) => ({ date, minutes })) : undefined, userEdited: true, doseReviews: undefined,
     exerciseChanges: plan.exerciseChanges?.map((row) => ({ ...row, date: dateChanges.get(row.date) ?? row.date })),
     workouts: plan.workouts.map((day) => day.id === source.id
       ? { ...day, date: input.date, durationMinutes: minutes, rationale: "Rescheduled by you." }

@@ -1,6 +1,7 @@
+import { weeklyDoseBand } from "./weekly-adaptation";
 import type { WeeklyCoachPlan, WeeklyExercise } from "./weekly-coach-policy";
 
-type Goal = { id: string; name: string; priority: string; target: number };
+type Goal = { id: string; name: string; priority: string; target: number; lower?: number; upper?: number };
 type Options = {
   plan: WeeklyCoachPlan; goals: Goal[]; exercises: WeeklyExercise[];
   regularSetTypeIds: string[]; blockedExerciseIds: Set<string>;
@@ -16,7 +17,7 @@ export function reconcileWeeklyDose(input: Options) {
   const adjustedMuscles = new Set<string>();
   const protectedGoals = new Set(plan.doseReviews?.filter(r => r.reason.trim()).map(r => r.muscleId));
   const exercises = new Map(input.exercises.map(e => [e.id, e]));
-  const goals = input.goals.filter(g => ["SPECIALIZE", "GROW", "MAINTAIN"].includes(g.priority) && g.target > 0);
+  const goals = input.goals.filter(g => ["SPECIALIZE", "GROW", "MAINTAIN"].includes(g.priority) && g.target > 0).map(g => ({ ...g, ...weeklyDoseBand(g.target, g.lower, g.upper) }));
   for (let step = 0; step < 2; step++) {
     const before = input.totals(plan);
     let best: { plan: WeeklyCoachPlan; date: string; note: string; score: number; muscleIds: string[] } | undefined;
@@ -38,14 +39,16 @@ export function reconcileWeeklyDose(input: Options) {
         slot.setTypeIds.push(regular);
         const after = input.totals(proposed);
         const improvements = goals.filter(g => exercise.primaryMuscleIds.includes(g.id) &&
-          g.target - (before[g.id] ?? 0) > 0.1 &&
+          g.lower - (before[g.id] ?? 0) > 0.1 &&
           Math.abs(g.target - (before[g.id] ?? 0)) - Math.abs(g.target - (after[g.id] ?? 0)) > 0.1);
         if (!improvements.length) continue;
         if (input.goals.some(g => {
           const a = after[g.id] ?? 0, b = before[g.id] ?? 0;
           if (a <= b) return false;
           if (g.priority === "INDIRECT_ONLY") return exercise.primaryMuscleIds.includes(g.id);
-          return g.target > 0 && a > Math.max(b, g.target + 0.5) + 1e-8;
+          const { upper } = weeklyDoseBand(g.target, g.lower, g.upper);
+          const ceiling = g.upper == null ? g.target + 0.5 : upper;
+          return g.target > 0 && a > Math.max(b, ceiling) + 1e-8;
         })) continue;
         const score = improvements.reduce((sum,g) => sum + (g.priority === "SPECIALIZE" ? 4 : g.priority === "GROW" ? 2 : 1) *
           (Math.abs(g.target - (before[g.id] ?? 0)) - Math.abs(g.target - (after[g.id] ?? 0))), 0);

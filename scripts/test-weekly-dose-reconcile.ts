@@ -24,3 +24,9 @@ assert.equal(reconcileWeeklyDose({ ...args, valid: () => false }).changes.length
 assert.equal(reconcileWeeklyDose({ ...args, plan: { ...plan, workouts: [{ ...plan.workouts[0], estimatedMinutes: 60 }] } }).changes.length, 0);
 assert.equal(reconcileWeeklyDose({ ...args, plan: { ...plan, doseReviews: [{ muscleId: "back", reason: "Deliberate reduction" }] } }).changes.length, 0);
 console.log("Weekly reconciliation: dose improvement, time, pain, deliberate reduction and validation checks passed.");
+assert.equal(reconcileWeeklyDose({
+  ...args, goals: [{ ...args.goals[0], lower: 5, upper: 8 }],
+}).changes.length, 0, "In-range work is not automatically topped up to the preferred target");
+assert.equal(reconcileWeeklyDose({
+  ...args, goals: [{ ...args.goals[0], lower: 6, upper: 6.7 }],
+}).changes.length, 0, "An added regular set must fit the accepted upper bound");

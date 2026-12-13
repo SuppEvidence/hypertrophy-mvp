@@ -209,3 +209,14 @@ const check = validateWeeklyCoachPlan(concentrated, { ...evidence, priorities: {
 assert.equal(check.ok, true);
 assert.match(check.warnings.join(" "), /concentrated/);
 console.log("Calendar remapping, coach-led session swaps, added slots and advisory concentration passed.");
+
+const restDate = plan.workouts[1].date;
+const condensed = applyWeeklyCoachDelta(plan, { version: "WD1", weekStart: plan.weekStart, summary: "Consolidated",
+  restDates: [restDate], changes: [] });
+assert.ok(condensed);
+assert.equal(validateWeeklyCoachPlan(condensed, evidence).ok, true, "Available dates may be left free");
+assert.deepEqual(condensed.workouts.map(day => day.id), [plan.workouts[0].id, plan.workouts[2].id]);
+assert.equal(applyWeeklyCoachDelta(plan, { version: "WD1", weekStart: plan.weekStart, summary: "", changes: [],
+  restDates: plan.workouts.map(day => day.date) }), null, "Cannot drop the entire carried plan");
+assert.equal(applyWeeklyCoachDelta(plan, { version: "WD1", weekStart: plan.weekStart, summary: "",
+  changes: [plan.workouts[1]], restDates: [restDate] }), null, "A day cannot be changed and dropped together");
