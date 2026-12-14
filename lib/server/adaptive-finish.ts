@@ -23,6 +23,8 @@ const dbId = z.string().uuid();
 const elapsedDays = (later: string, earlier: string) => (Date.parse(later) - Date.parse(earlier)) / 86_400_000;
 type Option = FinishChoice & { name: string; from: string; minutes: number; reason: string; release: boolean };
 
+const unavailable = (reason: string, minutesLeft: number | null = null) => ({ reason, minutesLeft });
+
 async function buildOptions(userId: string, sessionId: string) {
   const now = new Date();
   const week = coachedWeek(now);
@@ -36,24 +38,36 @@ async function buildOptions(userId: string, sessionId: string) {
     where: { id: sessionId, userId, status: "DRAFT", performedAt: { gte: week.start, lt: week.end } }, select,
   });
   const occurrenceId = weeklyOccurrenceFromSummary(session?.prescriptionSummary);
-  if (!session || !occurrenceId || helsinkiDate(session.performedAt) !== week.today ||
-      readAdaptiveFinish(session.prescriptionSummary) || !session.exercises.length ||
-      session.exercises.some(item => item.painFlag || isTemporaryExerciseChoice(item.exerciseChoiceIntent) ||
-        !item.sets.length || item.sets.some(set => !set.isCompleted || set.painFlag))) return null;
+  if (!session || !occurrenceId || helsinkiDate(session.performedAt) !== week.today)
+    return unavailable("This check is only available for today’s active workout from an approved weekly plan.");
+  if (readAdaptiveFinish(session.prescriptionSummary))
+    return unavailable("You’ve already added an adjustment to this workout.");
+  if (session.exercises.some(item => item.painFlag || item.sets.some(set => set.painFlag)))
+    return unavailable("Discomfort was logged in this workout, so the app is holding off on moving or adding work.");
+  if (session.exercises.some(item => isTemporaryExerciseChoice(item.exerciseChoiceIntent)))
+    return unavailable("This workout includes a temporary exercise swap, so the app is keeping the rest of the week as planned.");
+  if (!session.exercises.length || session.exercises.some(item => !item.sets.length || item.sets.some(set => !set.isCompleted)))
+    return unavailable("The app still sees unfinished work in this session.");
 
   const record = await data.weeklyCoachPlan.findFirst({
     where: { userId, programId: session.programId, weekStart: week.dbWeekStart, status: "APPROVED" },
   });
   const plan = record && (parseWeeklyCoachPlan(record.allocation) ?? parseWeeklyCoachPlan(record.proposal));
   const current = plan?.workouts.find(day => day.id === occurrenceId);
-  if (!record || !plan || !current || record.mesocycleId !== session.mesocycleId) return null;
+  if (!record || !plan || !current || record.mesocycleId !== session.mesocycleId)
+    return unavailable("This workout no longer matches an approved weekly plan.");
   const summary = summaryObject(session.prescriptionSummary);
   const preWorkoutBudget = Number(summaryObject(summary.preWorkoutCoach).availableMinutes ?? current.durationMinutes);
   const budget = Math.min(current.durationMinutes, Number.isFinite(preWorkoutBudget) ? preWorkoutBudget : current.durationMinutes);
   const minutesLeft = Math.floor(budget - (+now - +session.performedAt) / 60_000);
   const finishMinutes = (sets: number) => 4 + 3 * sets;
   const currentSetCount = session.exercises.reduce((total, item) => total + item.sets.length, 0);
-  if (minutesLeft < finishMinutes(1) + 3 || currentSetCount >= 36 || session.exercises.length >= 16) return null;
+  const minimumMinutes = finishMinutes(1) + 3;
+  if (minutesLeft < minimumMinutes)
+    return unavailable(minutesLeft <= 0 ? "You’ve reached this workout’s time budget." :
+      `About ${minutesLeft} min left; the smallest add-on needs about ${minimumMinutes} min including setup and a buffer.`, minutesLeft);
+  if (currentSetCount >= 36 || session.exercises.length >= 16)
+    return unavailable("This workout has reached its set or exercise limit.", minutesLeft);
 
   const [weekSessions, completed, block, metrics, issues, checkin, phase, setTypes] = await Promise.all([
     data.workoutSession.findMany({
@@ -78,8 +92,10 @@ async function buildOptions(userId: string, sessionId: string) {
     data.setType.findMany({ where: { isActive: true, OR: [{ userId }, { userId: null }] },
       select: { id: true, slug: true, multiplier: true, isIntensifier: true } }),
   ]);
-  if (weekSessions.some(row => row.status === "DRAFT" && row.id !== sessionId) ||
-      (metrics?.readiness != null && metrics.readiness < 3) || (metrics?.manualFatigue ?? 0) >= 4) return null;
+  if (weekSessions.some(row => row.status === "DRAFT" && row.id !== sessionId))
+    return unavailable("Another workout is still open this week, so the remaining work can’t be counted reliably yet.", minutesLeft);
+  if ((metrics?.readiness != null && metrics.readiness < 3) || (metrics?.manualFatigue ?? 0) >= 4)
+    return unavailable("Your recent check-in shows low readiness or high fatigue, so the app is keeping this workout as planned.", minutesLeft);
 
   const locked = new Set([...parseMissedOccurrenceIds(record.missedIds), ...weekSessions.flatMap(row => {
     const id = weeklyOccurrenceFromSummary(row.prescriptionSummary);
@@ -87,7 +103,10 @@ async function buildOptions(userId: string, sessionId: string) {
   })]);
   const future = plan.workouts.filter(day => day.date > week.today && !locked.has(day.id));
   const remaining = plan.workouts.filter(day => !locked.has(day.id));
-  if (!future.length || !checkin || readReport(checkin.report).status === "UNKNOWN") return null;
+  if (!future.length)
+    return unavailable("There’s no later unstarted workout in this week to move work from or use for an add-on.", minutesLeft);
+  if (!checkin || readReport(checkin.report).status === "UNKNOWN")
+    return unavailable("There’s no recent local recovery check-in to support a change today.", minutesLeft);
   const excluded = new Set(designExcludedExerciseIds(block?.approvedDesign));
   const distinct = new Set(session.exercises.map(item => item.exerciseId));
   const allIds = [...new Set([...distinct, ...remaining.flatMap(day => day.items.map(item => item.exerciseId))])];
@@ -106,6 +125,8 @@ async function buildOptions(userId: string, sessionId: string) {
         exercise.coachingProfiles.some(row => row.preference === "AVOID")) return [];
     return [{ day, item, exercise }];
   }));
+  if (!candidates.length)
+    return unavailable("The later workouts have no eligible exercise that you haven’t already done today.", minutesLeft);
   const currentMuscles = new Set(catalog.filter(row => distinct.has(row.id)).flatMap(row => row.primaryMuscles.map(link => link.muscleId)));
   const actual = completedWeekBaseline(completed).sessions;
   const links = (row: typeof catalog[number]) => ({
@@ -135,6 +156,14 @@ async function buildOptions(userId: string, sessionId: string) {
     byId.get(item.exerciseId)?.primaryMuscles.some(link => link.muscleId === id));
   const move: Option[] = [];
   const trials: Array<Option & { priority: number }> = [];
+  let moveBlock = { stage: 0, reason: "Recent discomfort rules out the available exercises." };
+  let trialBlock = moveBlock;
+  function recordMoveBlock(stage: number, reason: string) {
+    if (stage > moveBlock.stage) moveBlock = { stage, reason };
+  }
+  function recordTrialBlock(stage: number, reason: string) {
+    if (stage > trialBlock.stage) trialBlock = { stage, reason };
+  }
   for (const { day, item, exercise } of candidates) {
     if (recentPain.has(exercise.id)) continue;
     const involved = [...exercise.primaryMuscles, ...exercise.secondaryMuscles].map(link => link.muscle?.slug ?? "");
@@ -155,9 +184,15 @@ async function buildOptions(userId: string, sessionId: string) {
     const sourceStillHits = primary.some(id => item.sets > count || planMuscles(day, id, item.sourceSlotId));
     const priorOpen = primary.some(id => remaining.some(prev => prev.date <= week.today && planMuscles(prev, id)));
     const capacity = primary.every(id => (currentDose[id] ?? 0) + count <= 6);
-    if (!nearNext && !priorOpen && capacity && setTypeIds.length === count && setTypeIds.every(id => regular.has(id)) &&
-        primary.every(id => spacingAllowsMove(priorGap(id), sourceStillHits ? originalGap : Infinity, originalGap)) &&
-        (!sameFocus || sourceStillHits || originalGap < 2)) {
+    if (nearNext || priorOpen || !primary.every(id => spacingAllowsMove(priorGap(id), sourceStillHits ? originalGap : Infinity, originalGap))) {
+      recordMoveBlock(1, "Bringing the available work forward would put exposures too close together or overlap unfinished work.");
+    } else if (!capacity) {
+      recordMoveBlock(2, "Moving the work would put too many sets for its target muscles into this workout.");
+    } else if (setTypeIds.length !== count || !setTypeIds.every(id => regular.has(id))) {
+      recordMoveBlock(3, "The later work uses a set format this check doesn’t transfer.");
+    } else if (sameFocus && !sourceStillHits && originalGap >= 2) {
+      recordMoveBlock(4, "Keeping the work on its original day preserves a separate exposure for a muscle you trained today.");
+    } else {
       const release = day.items.length === 1 && count === item.sets;
       move.push({ kind: "MOVE", exerciseId: exercise.id, sourceDayId: day.id, sourceSlotId: item.sourceSlotId, name: exercise.name, from: day.date,
         minutes: finishMinutes(count), setTypeIds, release,
@@ -165,9 +200,23 @@ async function buildOptions(userId: string, sessionId: string) {
           : "Bring planned work forward and shorten the later session. Weekly dose stays the same for sets logged in the same format." });
     }
     const normal = setTypes.find(row => row.slug === "normal" && regular.has(row.id));
-    if (!normal || unknown || estimate.notCompleted.unknownItems || !sameFocus || nearNext || priorOpen ||
-        !enoughRecovery || block?.phase !== "PUSH" || !phase || phase.phase === "CUTTING" ||
-        originalGap < 2 || !primary.every(id => priorGap(id) >= 2 && (currentDose[id] ?? 0) + 1 <= 6)) continue;
+    if (!normal || unknown || estimate.notCompleted.unknownItems) {
+      recordTrialBlock(1, "The regular set format or the full planned volume couldn’t be verified.");
+      continue;
+    }
+    if (!sameFocus || nearNext || priorOpen ||
+        originalGap < 2 || !primary.every(id => priorGap(id) >= 2 && (currentDose[id] ?? 0) + 1 <= 6)) {
+      recordTrialBlock(2, "No available exercise fits today’s muscle focus, workload, and spacing for an extra set.");
+      continue;
+    }
+    if (!block || block.phase !== "PUSH" || !phase || phase.phase === "CUTTING") {
+      recordTrialBlock(3, "Your current training or nutrition phase doesn’t support an extra volume trial.");
+      continue;
+    }
+    if (!enoughRecovery) {
+      recordTrialBlock(4, "Recent readiness and fatigue entries don’t give a strong enough signal for extra volume.");
+      continue;
+    }
     const goals = block.musclePriorities;
     const impacted = links(exercise);
     const doseCredit = (id: string) => primary.includes(id) ? 1 : impacted.secondaryMuscles.find(link => link.muscleId === id)?.fraction ?? 0;
@@ -180,7 +229,10 @@ async function buildOptions(userId: string, sessionId: string) {
       if (goal.priority === "INDIRECT_ONLY") return primary.includes(goal.muscleId);
       const { upper } = weeklyDoseBand(Number(goal.coachTargetWeeklySets), Number(goal.rangeMinimumSets), Number(goal.rangeMaximumSets));
       return muscleDose(goal.muscleId) + credit > upper + 0.0001;
-    })) continue;
+    })) {
+      recordTrialBlock(5, "No eligible priority muscle is below its preferred dose with room for this extra set.");
+      continue;
+    }
     trials.push({ kind: "TRIAL", exerciseId: exercise.id, sourceDayId: day.id, sourceSlotId: item.sourceSlotId, setTypeIds: [normal.id],
       name: exercise.name, from: day.date, minutes: finishMinutes(1), release: false, priority: target.priority === "SPECIALIZE" ? 0 : 1,
       reason: `${target.muscle.name} is projected at ${muscleDose(target.muscleId).toFixed(1)} effective sets. One regular set brings it to ${(muscleDose(target.muscleId) + 1).toFixed(1)} within the existing range. The later workout stays as planned.` });
@@ -207,13 +259,22 @@ async function buildOptions(userId: string, sessionId: string) {
       Number(latest.weight) >= Number(set.weight) && latest.reps! >= set.reps! - 1);
   });
   if (trial) trial.reason = `${trial.reason} The last three comparable logs were stable and today's recovery check supports a small trial.`.slice(0, 400);
-  return { session, record, week, occurrenceId, minutesLeft, options: [move[0], trial].filter((row): row is Option => Boolean(row)), catalog };
+  const options = [move[0], trial].filter((row): row is Option => Boolean(row));
+  if (!options.length) {
+    if (trials.length) recordTrialBlock(6, "Recent comparable sets don’t provide enough evidence of stable performance for an extra set.");
+    return unavailable(moveBlock.reason === trialBlock.reason ? moveBlock.reason :
+      `Move: ${moveBlock.reason} Extra set: ${trialBlock.reason}`, minutesLeft);
+  }
+  return { session, record, week, occurrenceId, minutesLeft, options, catalog };
 }
 
 export async function reviewAdaptiveFinish(sessionId: string) {
-  if (!dbId.safeParse(sessionId).success) return { minutesLeft: null, options: [] as Option[] };
+  if (!dbId.safeParse(sessionId).success)
+    return { minutesLeft: null, options: [] as Option[], reason: "The active workout couldn’t be found." };
   const state = await buildOptions(await requireUserId(), sessionId);
-  return { minutesLeft: state?.minutesLeft ?? null, options: state?.options ?? [] };
+  return "options" in state
+    ? { minutesLeft: state.minutesLeft, options: state.options, reason: null }
+    : { ...state, options: [] as Option[] };
 }
 
 export async function acceptAdaptiveFinish(sessionId: string, choice: FinishChoice) {
@@ -221,10 +282,11 @@ export async function acceptAdaptiveFinish(sessionId: string, choice: FinishChoi
   if (!dbId.safeParse(sessionId).success || !parsed.success) return { ok: false, error: "That option is no longer available." };
   const userId = await requireUserId();
   const state = await buildOptions(userId, sessionId);
-  const selected = state?.options.find(row => row.kind === parsed.data.kind && row.exerciseId === parsed.data.exerciseId &&
+  if (!("options" in state)) return { ok: false, error: state.reason ?? "That option is no longer available." };
+  const selected = state.options?.find(row => row.kind === parsed.data.kind && row.exerciseId === parsed.data.exerciseId &&
     row.sourceDayId === parsed.data.sourceDayId && row.sourceSlotId === parsed.data.sourceSlotId &&
     row.setTypeIds.join() === parsed.data.setTypeIds.join());
-  if (!state || !selected) return { ok: false, error: "Time, recovery, or the weekly plan changed. Check again or finish the workout." };
+  if (!selected) return { ok: false, error: "Time, recovery, or the weekly plan changed. Check again or finish the workout." };
   const exercise = state.catalog.find(row => row.id === selected.exerciseId)!;
   const minReps = exercise.defaultMinReps ?? 8;
   const maxReps = Math.max(minReps, exercise.defaultMaxReps ?? 15);

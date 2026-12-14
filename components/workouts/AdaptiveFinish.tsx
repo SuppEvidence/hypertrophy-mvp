@@ -39,7 +39,10 @@ export function AdaptiveFinish({ sessionId, initialSets }: { sessionId: string; 
         setMessage("Couldn’t check for an adjustment. You can still finish as planned.");
       }
     })}>{pending ? "Checking…" : "Check remaining time"}</Button>
-    {result && !result.options.length ? <p className="text-xs">No useful adjustment found. Finish as planned.</p> : null}
+    {result && !result.options.length ? <div role="status" className="text-xs">
+      <p className="font-medium">Finish as planned</p>
+      <p className="mt-1 text-slate-400">{result.reason}</p>
+    </div> : null}
     {result?.options.length ? <p className="text-xs">{result.minutesLeft} minutes left in this session.</p> : null}
     {result?.options.map(option => <div key={option.kind} className="space-y-1 rounded-lg border border-slate-700 p-2">
       <p className="font-medium">{option.kind === "MOVE" ? "Move planned work" : "Trial extra volume"} · {option.name}</p>
