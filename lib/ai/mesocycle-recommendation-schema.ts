@@ -32,8 +32,16 @@ export const MesocycleSymptomPrecautionSchema = z.object({
   clinicalReviewSuggested: z.boolean(),
 });
 
+export const LongitudinalDecisionSchema = z.object({
+  decision: z.string().min(1).max(220),
+  personalEvidence: z.string().min(1).max(450),
+  researchBasis: z.string().min(1).max(280),
+  reconsiderWhen: z.string().min(1).max(260),
+});
+
 export const MesocycleRecommendationSchema = z.object({
   phaseRecommendation: PhaseRecommendationSchema.nullable().optional(),
+  longitudinalDecisions: z.array(LongitudinalDecisionSchema).max(2).optional(),
   summary: z.string(),
   confidence: MesocycleConfidenceSchema,
   historyMode: MesocycleHistoryModeSchema,

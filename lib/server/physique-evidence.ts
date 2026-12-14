@@ -23,13 +23,19 @@ export function physiqueMetricSnapshot(metric: PhysiqueRecord["metricLog"]) {
   return { metricLogId: metric.id, loggedOn: metric.loggedAt.toISOString().slice(0,10),
     ...Object.fromEntries(keys.map(k => [k, metric[k] == null ? null : Number(metric[k])])) };
 }
-export async function getPhysiqueEvidence(userId: string, at = new Date()) {
+export async function getPhysiqueEvidence(userId: string, at = new Date(), longitudinal = false) {
   // Read-only summaries. Never loads image bytes or starts AI work. No future-photo leakage.
-  const rows = await prisma.physiqueCheckin.findMany({ where: { userId, takenOn: { lte: at }, acceptedAnalysis: { not: Prisma.DbNull } },
-    include: physiqueInclude, orderBy: { takenOn: "desc" }, take: 30 });
-  const cache = new Map(rows.map(r => [r.id,r]));
+  const where: Prisma.PhysiqueCheckinWhereInput = { userId, takenOn: { lte: at }, acceptedAnalysis: { not: Prisma.DbNull } };
+  const [rows, anchors] = await Promise.all([prisma.physiqueCheckin.findMany({ where,
+    include: physiqueInclude, orderBy: { takenOn: "desc" }, take: 30 }), longitudinal ? Promise.all([60, 120, 183].map(days =>
+      prisma.physiqueCheckin.findMany({ where: { ...where, takenOn: { lte: new Date(+at - days * 86_400_000) } },
+        include: physiqueInclude, orderBy: { takenOn: "desc" }, take: 4 }))) : Promise.resolve([])]);
+  const candidates = longitudinal
+    ? [...new Map([...rows.slice(0, 4), ...anchors.map(group => group[0]).filter(row => row != null), ...anchors.flat(), ...rows.slice(4)].map(row => [row.id, row])).values()]
+    : rows;
+  const cache = new Map(candidates.map(r => [r.id,r]));
   const accepted = [];
-  for (const row of rows) {
+  for (const row of candidates) {
     const a = readVisualAssessment(row.acceptedAnalysis);
     if (!a?.acceptedAt || a.signature !== physiqueSignature(row)) continue;
     if (a.comparisonId) {
@@ -41,7 +47,7 @@ export async function getPhysiqueEvidence(userId: string, at = new Date()) {
       photoQuality: a.result.photoQuality, regions: a.result.regions, changes: a.result.changes,
       proposedPriorities: a.result.priorities, phaseConsiderationAtThatDate: a.result.phaseConsideration,
       limitations: a.result.limitations });
-    if (accepted.length === 4) break;
+    if (accepted.length === (longitudinal ? 8 : 4)) break;
   }
-  return { assessments: accepted, interpretation: "Dated visual context linked to explicit measurements. Historical findings do not establish present condition or causal muscle growth. No accepted visual evidence means unknown." };
+  return { assessments: accepted.sort((a,b) => b.takenOn.localeCompare(a.takenOn)), interpretation: "Dated visual context linked to explicit measurements. Historical findings do not establish present condition or causal muscle growth. No accepted visual evidence means unknown." };
 }

@@ -1,3 +1,4 @@
+import { LongitudinalDecisionSchema } from "@/lib/ai/mesocycle-recommendation-schema";
 import { isBodybuildingTarget } from "@/lib/muscles/bodybuilding-targets";
 import { getLocalRecoveryContext } from "./local-recovery";
 import { getNutritionTrainingContext } from "./nutrition-context";
@@ -223,5 +224,9 @@ function reviewSummary(value: unknown) {
     summary: v.summary ?? v.globalSummary ?? null,
     nextPriorities: v.nextPriorities ?? null,
     limitations: v.limitations ?? null,
+    longitudinalDecisions: Array.isArray(v.longitudinalDecisions) ? v.longitudinalDecisions.slice(0, 2).flatMap(row => {
+      const parsed = LongitudinalDecisionSchema.safeParse(row);
+      return parsed.success ? [parsed.data] : [];
+    }) : [],
   };
 }

@@ -1,5 +1,7 @@
 "use server";
 
+import { summarizeHistoricalMesocycle } from "@/lib/coaching/historical-mesocycle";
+import { LONGITUDINAL_EVIDENCE_POLICY } from "@/lib/coaching/longitudinal-evidence";
 import { getLocalRecoveryContext } from "./local-recovery";
 
 import { getNutritionTrainingContext } from "./nutrition-context";
@@ -28,6 +30,7 @@ import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 
 import {
+  LongitudinalDecisionSchema,
   MesocycleMovementRecommendationSchema,
   MesocyclePriorityRecommendationSchema,
   MesocycleRecommendationSchema,
@@ -442,29 +445,16 @@ async function buildMesocycleContext(userId: string, requestedMesocycleId?: stri
     }),
     prisma.programMesocycle.findMany({
       where: {
-        userId,
-        actualEndDate: { not: null },
+        userId, actualEndDate: { gte: new Date(+mesocycle.startDate - 183 * DAY_MS), lt: mesocycle.startDate },
         startDate: { lt: mesocycle.startDate },
       },
-      orderBy: { startDate: "desc" },
-      take: 3,
+      orderBy: [{ actualEndDate: "desc" }, { id: "asc" }],
+      take: 8,
       select: {
-        id: true,
-        name: true,
-        phase: true,
-        startDate: true,
-        actualEndDate: true,
-        aiRecommendation: true,
-        musclePriorities: {
-          select: { priority: true, coachTargetWeeklySets: true, muscle: { select: { name: true } } },
-        },
-        volumeTargets: {
-          select: {
-            targetSets: true,
-            priorityLevel: true,
-            muscle: { select: { name: true } },
-          },
-        },
+        id: true, programId: true, name: true, phase: true, startDate: true, lengthWeeks: true, actualEndDate: true,
+        musclePriorities: { select: { muscleId: true, priority: true, coachTargetWeeklySets: true, muscle: { select: { name: true } } } },
+        volumeTargets: { select: { muscleId: true, targetSets: true, minimumSets: true, maximumSets: true,
+          priorityLevel: true, muscle: { select: { name: true } } } },
       },
     }),
     prisma.exercise.findMany({
@@ -523,10 +513,69 @@ async function buildMesocycleContext(userId: string, requestedMesocycleId?: stri
         Boolean(row.analysis),
     );
 
+  const earliest = priorMesocycles.reduce((start, block) => Math.min(start, +block.startDate), +mesocycle.startDate);
+  const windows = priorMesocycles.map(block => mesocycleCompletedWorkoutWhere({
+    userId, programId: block.programId, startDate: block.startDate, endDate: block.actualEndDate!,
+  }));
+  const [historySessions, historicalMetrics] = await Promise.all([
+    windows.length ? prisma.workoutSession.findMany({
+      where: { userId, status: "COMPLETED", OR: windows },
+      orderBy: { performedAt: "asc" },
+      select: { mesocycleId: true, programId: true, performedAt: true, exercises: {
+        orderBy: { sortOrder: "asc" },
+        select: { exerciseId: true, sortOrder: true, exerciseChoiceIntent: true, painFlag: true,
+          exercise: { select: { name: true, primaryMuscles: { select: { muscleId: true } },
+            secondaryMuscles: { select: { muscleId: true, contributionEstimate: true } } } },
+          sets: { where: { isCompleted: true }, orderBy: { setNumber: "asc" },
+            select: { isCompleted: true, setNumber: true, weight: true, reps: true, rir: true, painFlag: true, intensifierDetails: true,
+              setType: { select: { multiplier: true, isIntensifier: true, slug: true } } } },
+        },
+      } },
+    }) : Promise.resolve([]),
+    windows.length ? prisma.metricLog.findMany({
+      where: { userId, isDraft: false, loggedAt: { gte: new Date(earliest - 14 * DAY_MS), lt: checkinQueryEndExclusive(now) },
+        logType: { in: ["MESOCYCLE_START", "MESOCYCLE_END", "MESOCYCLE_CHECKIN"] } },
+      orderBy: { loggedAt: "asc" },
+      select: { loggedAt: true, logType: true, bodyweight: true, waist: true, chest: true, shoulders: true, arms: true, thighs: true, glutes: true, calves: true },
+    }) : Promise.resolve([]),
+  ]);
+  const focusIds = new Set(mesocycle.musclePriorities.filter(row => row.priority === "SPECIALIZE" || row.priority === "GROW").map(row => row.muscleId));
+  const historicalBlocks = priorMesocycles.map((block, index) => {
+    const window = windows[index];
+    const logged = historySessions.filter(session => session.programId === block.programId &&
+      session.performedAt >= window.performedAt.gte && session.performedAt < window.performedAt.lt &&
+      (session.mesocycleId === block.id || (!session.mesocycleId &&
+        windows.filter(other => other.programId === session.programId &&
+          session.performedAt >= other.performedAt.gte && session.performedAt < other.performedAt.lt).length === 1)));
+    const previous = priorMesocycles.slice(index + 1).find(row => row.programId === block.programId);
+    const summary = summarizeHistoricalMesocycle({
+      mesocycle: block, sessions: logged.map(session => ({ ...session, mesocycleId: block.id })),
+      metrics: historicalMetrics, priorEndDate: previous?.actualEndDate ?? null,
+    });
+    const performance = new Map<string, { exercise: string; exerciseId: string; position: number; samples: Array<{ date: string; weight: number; reps: number; rir: number }> }>();
+    for (const session of logged) for (const item of session.exercises) {
+      if (item.exerciseChoiceIntent === "TEMPORARY" || item.exerciseChoiceIntent === "ONE_OFF_EQUIVALENT" || item.painFlag ||
+          !item.exercise.primaryMuscles.some(link => focusIds.has(link.muscleId))) continue;
+      const first = item.sets[0];
+      if (!first || first.setType.isIntensifier || first.setType.slug !== "normal" || first.painFlag ||
+          parseExecutionCompromise(first.intensifierDetails).compromised || first.weight == null || !first.reps || first.rir == null) continue;
+      const key = `${item.exerciseId}:${item.sortOrder}`;
+      const row = performance.get(key) ?? { exercise: item.exercise.name, exerciseId: item.exerciseId, position: item.sortOrder + 1, samples: [] };
+      row.samples.push({ date: dateOnly(session.performedAt)!, weight: Number(first.weight), reps: first.reps, rir: Number(first.rir) });
+      performance.set(key, row);
+    }
+    return { ...summary,
+      muscleDoses: summary.muscleDoses.filter(row => focusIds.has(row.muscleId) ||
+        ("priority" in row && (row.priority === "SPECIALIZE" || row.priority === "GROW"))).slice(0, 16),
+      performance: [...performance.values()].sort((a,b) => b.samples.length - a.samples.length).slice(0, 5)
+        .map(({ samples, ...row }) => ({ ...row, exposures: samples.length, first: samples[0], last: samples.at(-1) })),
+    };
+  });
+
   const historyMode =
-    priorMesocycles.length === 0
+    historicalBlocks.filter(block => block.loggedSessions > 0).length === 0
       ? "FIRST_MESOCYCLE"
-      : priorMesocycles.length === 1
+      : historicalBlocks.filter(block => block.loggedSessions > 0).length === 1
         ? "LIMITED_HISTORY"
         : "ESTABLISHED_HISTORY";
 
@@ -552,7 +601,7 @@ async function buildMesocycleContext(userId: string, requestedMesocycleId?: stri
   const context = {
     localRecovery: await getLocalRecoveryContext(userId),
     approvedMesocycleDesign: approvedDesignContext(mesocycle.approvedDesign),
-    physiqueEvidence: await getPhysiqueEvidence(userId),
+    physiqueEvidence: await getPhysiqueEvidence(userId, boundaryCheckins.end?.loggedAt ?? effectiveNow, true),
     policy: TRAINING_PROGRAMMING_POLICY,
     nutritionContext: await getNutritionTrainingContext(userId, now),
     declaredEnergyPhase,
@@ -638,23 +687,12 @@ async function buildMesocycleContext(userId: string, requestedMesocycleId?: stri
       caution:
         "Circumference measures are noisy supporting evidence. Interpret with bodyweight, waist, training response, and measurement timing; do not infer precise muscle gain from a single change.",
     },
-    priorMesocycles: priorMesocycles.map((prior) => ({
-      name: prior.name,
-      phase: prior.phase,
-      startDate: dateOnly(prior.startDate),
-      endDate: dateOnly(prior.actualEndDate),
-      targets: prior.volumeTargets.map((target) => ({
-        muscleName: target.muscle.name,
-        targetSets: finiteNumber(target.targetSets),
-        priorityLevel: target.priorityLevel,
-      })),
-      priorityAssignments: prior.musclePriorities.map((target) => ({
-        muscleName: target.muscle.name,
-        priority: target.priority,
-        coachTargetWeeklySets: finiteNumber(target.coachTargetWeeklySets),
-      })),
-      hasStoredAiRecommendation: Boolean(prior.aiRecommendation),
+    historicalBlocks: historicalBlocks.map(block => ({ ...block,
+      declaredEnergyPhases: energyPhaseTimeline.filter(phase => phase.startDate <= block.endDate &&
+        (!phase.endDateExclusive || phase.endDateExclusive > block.startDate)).map(({ phase, startDate }) => ({ phase, startDate })),
     })),
+    historicalWindow: { lookbackDays: 183, oldestIncludedBlockStart: historicalBlocks.at(-1)?.startDate ?? null,
+      comparableEvidenceCaution: "Same exercise and ordinal position improve comparability but do not establish identical setup, execution, preceding work or rest. Logged work can be incomplete. Missing logs are unknown." },
     exerciseMechanicsCatalog: candidateExercises.map(exercise => ({ id: exercise.id, name: exercise.name,
       exerciseMechanics: summarizeExerciseMechanics(exercise.coachingProfiles[0]?.mechanicsProfile, mechanicsBasis(exercise, exercise.coachingProfiles[0]?.executionSetup ?? null)) })).filter(x => x.exerciseMechanics),
     availablePrimaryMovementPatterns: [...primaryPatternMap.values()],
@@ -681,6 +719,7 @@ function createRuntimeMesocycleSchema(context: Awaited<ReturnType<typeof buildMe
   if (muscleNames.length === 0) {
     return MesocycleRecommendationSchema.extend({
       phaseRecommendation: ModelPhaseRecommendationSchema.nullable(),
+      longitudinalDecisions: z.array(LongitudinalDecisionSchema).max(2),
     });
   }
 
@@ -688,6 +727,7 @@ function createRuntimeMesocycleSchema(context: Awaited<ReturnType<typeof buildMe
   return MesocycleRecommendationSchema.extend({
     phaseRecommendation: ModelPhaseRecommendationSchema.nullable(),
     historyMode: z.literal(context.historyMode),
+    longitudinalDecisions: z.array(LongitudinalDecisionSchema).max(2),
     nextPriorities: z
       .array(
         MesocyclePriorityRecommendationSchema.extend({
@@ -708,6 +748,10 @@ function createRuntimeMesocycleSchema(context: Awaited<ReturnType<typeof buildMe
 const MESOCYCLE_SYSTEM_INSTRUCTIONS = `
 You are the end-of-mesocycle hypertrophy programming advisor inside a training tracker.
 ${T3_PHASE_RECOMMENDATION_POLICY}
+${LONGITUDINAL_EVIDENCE_POLICY}
+
+Use historicalBlocks for cross-block trends. Report the dates and the amount of comparable direct work actually available for the priority in question. Compare accepted physique assessments where genuinely comparable; no photos are reanalyzed. Note when planned work was not evidenced in the logs or a priority had too little exposure to judge. Keep a productive specialization through a short inconclusive block unless a goal change, stronger competing priority or tolerance signal justifies a change. If multiple comparable blocks underdeliver after consistent work, review exercise implementation and distribution before assuming more work is the answer.
+Return one or two longitudinalDecisions that agree with the existing priority and movement proposals. Give the dated personal evidence, a distinct research principle or explicit coaching judgment if no direct research applies, and an observable reason to reconsider. A KEEP decision is useful. Do not frame a recommendation as already approved.
 
 Use the supplied deterministic data and the Programming Policy as hard guidance. Your job is to recommend the NEXT mesocycle, not to diagnose injury and not to rewrite the entire program without cause.
 
@@ -773,6 +817,7 @@ export async function generateMesocycleRecommendationForUser(userId: string, req
     );
   }
 
+  if (!parsed.longitudinalDecisions?.length) throw new Error("The review did not return a next-block decision. The saved review was kept.");
   parsed.phaseRecommendation = validatePhaseRecommendation(parsed.phaseRecommendation, context.declaredEnergyPhase, context.recentPerformanceObservations.flatMap((row) => row.exercises.map((exercise) => exercise.movementPatternId)));
   const assigned = new Map(context.currentMesocycle.priorityAssignments.map((row) => [row.muscleName, row.priority]));
   const rank = { INDIRECT_ONLY: 0, MAINTAIN: 1, GROW: 2, SPECIALIZE: 3 };

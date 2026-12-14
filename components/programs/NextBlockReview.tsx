@@ -60,6 +60,15 @@ export function NextBlockReview({ current }: {
             </span>
           </div>
         </div>
+        {recommendation.longitudinalDecisions?.length ? <div className="mt-4 space-y-3">
+          <h3 className="text-sm font-semibold text-slate-200">Decisions across blocks</h3>
+          {recommendation.longitudinalDecisions.map((item, index) => <div key={index} className="space-y-1 rounded-xl border border-slate-800 p-3 text-xs leading-5 text-slate-400">
+            <p className="text-sm font-medium text-slate-200">{item.decision}</p>
+            <p><strong>Your history:</strong> {item.personalEvidence}</p>
+            <p><strong>Evidence basis:</strong> {item.researchBasis}</p>
+            <p><strong>Reconsider if:</strong> {item.reconsiderWhen}</p>
+          </div>)}
+        </div> : null}
         <PhaseRecommendation value={recommendation.phaseRecommendation} />
         <div className="mt-4 grid gap-3 md:grid-cols-2">
           {recommendation.currentBlockAssessment ? <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">

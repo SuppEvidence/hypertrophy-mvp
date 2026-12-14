@@ -34,7 +34,7 @@ import { getApprovedWeekDoseContext } from "@/lib/server/weekly-coach-dose-conte
 import { t3ExerciseType } from "@/lib/coaching/t3-exercise-type";
 import { buildPainOpportunityEvidence, PainOpportunityEvidenceSchema, assertPainOpportunity, assertPainOpportunityPreview, assertPainOpportunityApprovedCapacity, type PainApproval } from "@/lib/coaching/t3-pain-opportunity";
 import { reconcileT3ApprovalSummary } from "@/lib/coaching/t3-review-summary";
-import { secondaryContributionFor } from "@/lib/coaching/secondary-contribution";
+import { summarizeHistoricalMesocycle } from "@/lib/coaching/historical-mesocycle";
 
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
@@ -64,11 +64,10 @@ import {
   T3_REVIEW_LEASE_MS,
 } from "@/lib/coaching/t3-volume-policy";
 
-import { checkinQueryEndExclusive, selectMesocycleCheckins } from "@/lib/coaching/mesocycle-checkins";
+import { checkinQueryEndExclusive } from "@/lib/coaching/mesocycle-checkins";
 import { volumeWindowDays } from "@/lib/programs/options";
 import { getDashboardData } from "@/lib/server/dashboard";
 import { buildProgramPrescription } from "@/lib/server/prescriptions";
-import { getStimulusContribution } from "@/lib/workouts/stimulus";
 import { getEnergyPhaseContext, getEnergyPhaseTimeline } from "@/lib/server/energy-phases";
 import { loadCoachingHistory, coachingExposure, summarizeMovementReadiness } from "@/lib/server/coaching-evidence";
 import { inferBodyCompositionTrend, summarizeGlobalRecovery } from "@/lib/coaching/pre-workout-coach-policy";
@@ -128,10 +127,6 @@ function dateOnly(value: Date) {
   return value.toISOString().slice(0, 10);
 }
 
-function daysBetween(start: Date, end: Date) {
-  return Math.max(1, Math.round((end.getTime() - start.getTime()) / DAY_MS) + 1);
-}
-
 function parseStoredAnalysis(value: unknown): WorkoutAnalysis | null {
   const current = WorkoutAnalysisSchema.safeParse(value);
   if (current.success) return current.data;
@@ -145,67 +140,6 @@ function parseStoredAnalysis(value: unknown): WorkoutAnalysis | null {
   }
 
   return null;
-}
-
-function metricSnapshot(metric: {
-  loggedAt: Date;
-  logType: string;
-  bodyweight: unknown;
-  waist: unknown;
-  chest: unknown;
-  shoulders: unknown;
-  arms: unknown;
-  thighs: unknown;
-  glutes: unknown;
-  calves: unknown;
-} | null) {
-  if (!metric) return null;
-
-  return {
-    loggedAt: metric.loggedAt.toISOString(),
-    logType: metric.logType,
-    bodyweight: finiteNumber(metric.bodyweight),
-    waist: finiteNumber(metric.waist),
-    chest: finiteNumber(metric.chest),
-    shoulders: finiteNumber(metric.shoulders),
-    arms: finiteNumber(metric.arms),
-    thighs: finiteNumber(metric.thighs),
-    glutes: finiteNumber(metric.glutes),
-    calves: finiteNumber(metric.calves),
-  };
-}
-
-function closestMetric(
-  metrics: Array<{
-    loggedAt: Date;
-    logType: string;
-    bodyweight: unknown;
-    waist: unknown;
-    chest: unknown;
-    shoulders: unknown;
-    arms: unknown;
-    thighs: unknown;
-    glutes: unknown;
-    calves: unknown;
-  }>,
-  target: Date,
-  preferredType: "MESOCYCLE_START" | "MESOCYCLE_END",
-) {
-  const withinWindow = metrics.filter(
-    (metric) => Math.abs(metric.loggedAt.getTime() - target.getTime()) <= 14 * DAY_MS,
-  );
-  const preferred = withinWindow.filter(
-    (metric) => (metric.logType === preferredType || metric.logType === "MESOCYCLE_CHECKIN"),
-  );
-  const candidates = preferred.length > 0 ? preferred : withinWindow;
-
-  return (
-    [...candidates].sort(
-      (a, b) =>
-        Math.abs(a.loggedAt.getTime() - target.getTime()) -
-        Math.abs(b.loggedAt.getTime() - target.getTime()),
-    )[0] ?? null
-  );
 }
 
 function buildCandidatePatterns(
@@ -255,120 +189,6 @@ function buildCandidatePatterns(
   }
 
   return byMuscle;
-}
-
-function summarizeHistoricalMesocycle(args: {
-  mesocycle: {
-    id: string;
-    name: string;
-    phase: string;
-    startDate: Date;
-    lengthWeeks: number;
-    actualEndDate: Date | null;
-    musclePriorities: Array<{ muscleId: string; priority: string; coachTargetWeeklySets: unknown; muscle: { name: string } }>;
-    volumeTargets: Array<{
-      muscleId: string;
-      targetSets: unknown;
-      minimumSets: unknown;
-      maximumSets: unknown;
-      priorityLevel: number;
-      muscle: { name: string };
-    }>;
-  };
-  sessions: Array<{
-    mesocycleId: string | null;
-    exercises: Array<{
-      exercise: {
-        primaryMuscles: Array<{ muscleId: string }>;
-        secondaryMuscles: Array<{ muscleId: string; contributionEstimate?: unknown }>;
-      };
-      sets: Array<{
-        setNumber: number;
-        isCompleted: boolean;
-        setType: { multiplier: unknown; isIntensifier: boolean };
-      }>;
-    }>;
-  }>;
-  priorEndDate: Date | null;
-  metrics: Array<{
-    loggedAt: Date;
-    logType: string;
-    bodyweight: unknown;
-    waist: unknown;
-    chest: unknown;
-    shoulders: unknown;
-    arms: unknown;
-    thighs: unknown;
-    glutes: unknown;
-    calves: unknown;
-  }>;
-}) {
-  const { mesocycle, sessions, metrics } = args;
-  const totals = new Map<string, number>();
-
-  for (const session of sessions) {
-    if (session.mesocycleId !== mesocycle.id) continue;
-
-    for (const sessionExercise of session.exercises) {
-      const contribution = getStimulusContribution({ sets: sessionExercise.sets });
-      if (contribution.completed === 0) continue;
-
-      for (const link of sessionExercise.exercise.primaryMuscles) {
-        totals.set(
-          link.muscleId,
-          (totals.get(link.muscleId) ?? 0) + contribution.productiveEquivalent,
-        );
-      }
-      for (const link of sessionExercise.exercise.secondaryMuscles) {
-        totals.set(
-          link.muscleId,
-          (totals.get(link.muscleId) ?? 0) +
-            contribution.productiveEquivalent * secondaryContributionFor(link),
-        );
-      }
-    }
-  }
-
-  const endDate =
-    mesocycle.actualEndDate ??
-    new Date(mesocycle.startDate.getTime() + mesocycle.lengthWeeks * 7 * DAY_MS - DAY_MS);
-  const weeks = mesocycle.actualEndDate
-    ? Math.max(1, daysBetween(mesocycle.startDate, mesocycle.actualEndDate) / 7)
-    : Math.max(1, mesocycle.lengthWeeks);
-
-  const checkins = selectMesocycleCheckins({ logs: metrics, startDate: mesocycle.startDate,
-    endDate, priorEndDate: args.priorEndDate, now: new Date() });
-  const startMetric = checkins.start ?? closestMetric(metrics, mesocycle.startDate, "MESOCYCLE_START");
-  const endMetric = checkins.end ?? closestMetric(metrics, endDate, "MESOCYCLE_END");
-
-  return {
-    mesocycleId: mesocycle.id,
-    name: mesocycle.name,
-    phase: mesocycle.phase,
-    startDate: dateOnly(mesocycle.startDate),
-    endDate: dateOnly(endDate),
-    approximateWeeks: round(weeks, 1),
-    muscleDoses: mesocycle.musclePriorities.length ? mesocycle.musclePriorities.map((target) => ({
-      muscleId: target.muscleId, muscleName: target.muscle.name, priority: target.priority,
-      prescribedWeeklyTarget: finiteNumber(target.coachTargetWeeklySets),
-      actualAverageWeeklyEffectiveSets: round((totals.get(target.muscleId) ?? 0) / weeks, 1),
-    })) : mesocycle.volumeTargets.map((target) => ({
-      muscleId: target.muscleId,
-      muscleName: target.muscle.name,
-      prescribedWeeklyTarget: finiteNumber(target.targetSets),
-      minimum: finiteNumber(target.minimumSets),
-      maximum: finiteNumber(target.maximumSets),
-      priorityLevel: target.priorityLevel,
-      actualAverageWeeklyEffectiveSets: round(
-        (totals.get(target.muscleId) ?? 0) / weeks,
-        1,
-      ),
-    })),
-    startMetrics: metricSnapshot(startMetric),
-    endMetrics: metricSnapshot(endMetric),
-    circumferenceCaution:
-      "Circumference changes are indirect/noisy and must be interpreted with bodyweight, waist, training response, and measurement availability.",
-  };
 }
 
 async function buildProgrammingContext(userId: string) {
@@ -520,9 +340,10 @@ async function buildProgrammingContext(userId: string) {
             mesocycleId: { in: historicalMesocycleIds },
           },
           select: {
-            mesocycleId: true,
+            mesocycleId: true, performedAt: true,
             exercises: {
               select: {
+                painFlag: true,
                 exercise: {
                   select: {
                     primaryMuscles: { select: { muscleId: true } },
@@ -534,7 +355,7 @@ async function buildProgrammingContext(userId: string) {
                   orderBy: { setNumber: "asc" },
                   select: {
                     setNumber: true,
-                    isCompleted: true,
+                    isCompleted: true, painFlag: true,
                     setType: {
                       select: { multiplier: true, isIntensifier: true },
                     },
