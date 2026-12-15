@@ -19,6 +19,13 @@ export const ATHLETE_RESPONSE_COACHING_POLICY = `ATHLETE-RESPONSE COACHING
 - Technical failure means no further reps meeting the intended execution standard, not obtaining extra reps by changing it. Effort, pump, soreness and set multipliers alone neither prove effective stimulus nor impaired recovery. Preserve individually productive high-volume or intensified work.
 - Within your role and guardrails, propose a targeted test when evidence supports it. Link the change to the actual limitation and observe repeated comparable responses before stacking changes; weigh outcomes over preferences, but do not claim causality from an uncontrolled before/after comparison.`;
 
+/** Programming guide synthesis; see docs/coaching-principles.md for scope. */
+export const PROGRAM_BUILDING_POLICY = `PROGRAM BUILDING
+- Build a week the athlete can repeat. Start with realistic days and minutes, then distribute useful work to preserve execution. If priority work is repeatedly crowded late in a session, try moving work or changing its order before assuming the athlete needs more sets or another training day.
+- Pick exercises by target coverage, fit, repeatable execution and practical load increments. Direct work matters for a priority when indirect work is the only coverage and the athlete's response does not support relying on it. Do not equate any fixed fraction with measured growth. When a variation changes, retain the previous variation's own reference for when it returns; never borrow its load for the replacement.
+- For a stable isolation or machine exercise, adding clean reps within the intended range at comparable effort before using the next available load increment is a sensible option. If the increment would take reps below the useful range, keep the current load for now. No forced weekly increases, mandatory loading waves or prescribed failure. Preserve a productive progression strategy already working for the athlete.
+- When fitting work into available time, preserve enough rest for comparable effort and execution. If time remains tight, adjust placement, exercise choice or set format before assuming shorter rests are free. Do not infer low capacity from a temporary change in rest or exercise order.`;
+
 export const T3_PHASE_RECOMMENDATION_POLICY = `ENERGY-PHASE ADVICE (T3 ONLY)
 - phaseRecommendation is null unless there is an actionable recommendation to consider moving from the current CUTTING or GAINING phase to MAINTAINING. sourcePhase must equal declaredEnergyPhase.phase and sourcePhaseStartDate must equal its startDate. Never emit a keep/OK phase message. Do not repeat this advice in other output fields. A MAINTAINING phase does not receive a phase recommendation in this layer.
 - CUTTING: recommend considering maintenance only for sustained, meaningful performance deterioration across at least two distinct movement patterns over repeated comparable exposures, with the current deficit a plausible contributor. Flat or slower progress, one bad session, one affected exercise, soreness or intensifier labels alone are insufficient. A productive cut with stable/improving performance needs no phase advice.
@@ -40,6 +47,7 @@ TRAINING PROGRAMMING POLICY v${TRAINING_POLICY_VERSION}
 
 ${COACH_COMMUNICATION_POLICY}
 ${ATHLETE_RESPONSE_COACHING_POLICY}
+${PROGRAM_BUILDING_POLICY}
 ${EXERCISE_MECHANICS_POLICY}
 ${PHYSIQUE_COACHING_POLICY}
 

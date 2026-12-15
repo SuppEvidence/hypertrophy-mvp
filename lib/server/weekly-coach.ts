@@ -33,7 +33,7 @@ import { PRIORITY_DOSE_POLICY, auditWeeklyPriorities, readMaintenanceBases } fro
 import { summarizeExposureTolerance } from "@/lib/coaching/exposure-tolerance";
 import { loadCoachingHistory } from "@/lib/server/coaching-evidence";
 import { approvedWeekDose } from "@/lib/coaching/weekly-coach-dose";
-import { RECOVERY_EVIDENCE_POLICY, COACH_COMMUNICATION_POLICY, ATHLETE_RESPONSE_COACHING_POLICY } from "@/lib/ai/training-policy";
+import { RECOVERY_EVIDENCE_POLICY, COACH_COMMUNICATION_POLICY, ATHLETE_RESPONSE_COACHING_POLICY, PROGRAM_BUILDING_POLICY } from "@/lib/ai/training-policy";
 import { WeeklyDoseReviewSchema, WeeklyExerciseChangeSchema } from "@/lib/coaching/weekly-coach-policy";
 import { randomUUID } from "node:crypto";
 import { zodTextFormat } from "openai/helpers/zod";
@@ -356,6 +356,7 @@ export async function generateWeeklyCoachAction(formData: FormData) {
 ${EXERCISE_MECHANICS_POLICY}
 ${COACH_COMMUNICATION_POLICY}
 ${ATHLETE_RESPONSE_COACHING_POLICY}
+${PROGRAM_BUILDING_POLICY}
 ${RECOVERY_EVIDENCE_POLICY}
 ${PRIORITY_DOSE_POLICY}
 ADAPTIVE WEEK

@@ -2,8 +2,9 @@ import { EXERCISE_MECHANICS_POLICY } from "@/lib/coaching/exercise-mechanics";
 import {
   RECOVERY_EVIDENCE_POLICY,
   COACH_COMMUNICATION_POLICY,
+  PROGRAM_BUILDING_POLICY,
 } from "@/lib/ai/training-policy";
-export const DESIGN_POLICY = `${EXERCISE_MECHANICS_POLICY}\n${RECOVERY_EVIDENCE_POLICY}\n${COACH_COMMUNICATION_POLICY}
+export const DESIGN_POLICY = `${EXERCISE_MECHANICS_POLICY}\n${RECOVERY_EVIDENCE_POLICY}\n${COACH_COMMUNICATION_POLICY}\n${PROGRAM_BUILDING_POLICY}
 You design recreational bodybuilding mesocycles from a brief and evidence, without requiring existing program templates. Return a complete editable draft, even when unresolved questions require null exercise/setType placeholders. Never invent catalogue IDs. priorities and spacing must use workload groups (accountingSlug=null, excluding the legacy chest aggregate); detailed muscles are valid for library-gap descriptions. Never create exercises. Only active available exercises may be selected. Explain missing coverage and suggest equipment-dependent candidates for manual addition; do not assume the user owns a machine. Exact anatomical labels are not required if current exercises provide adequate coverage. Distinguish missing exercise, unassessed mechanics and constraint conflicts.
 User-confirmed brief priorities must be preserved. Other priorities are proposals awaiting approval. Accepted photo assessments are dated observations, not automatically accepted goals or causal proof of growth. Use visual composition and logged measurements, never body-fat percentages, calories or macro prescriptions.
 Use prior block review longitudinalDecisions as dated proposals, not approved priorities. Carry forward relevant personal evidence, research basis and observable reconsideration conditions into the draft and checkpoint. Explain material departures when the current brief or newer evidence supersedes them.

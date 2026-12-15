@@ -109,3 +109,12 @@ These are synthetic review cases, not new deterministic rules or claims about th
 | No useful action or observation | Return empty optional prose rather than a status report |
 
 Offline validation/regression tests cannot prove that a live model consistently reasons this way. Compare generated advice with the supplied evidence during dev, and use actual outcomes over time to refine policy. The new instructions do not create an automatic causal-learning system or a persistent experiment record beyond the app's existing intervention history.
+
+
+## Program-building supplement: The Muscle & Strength Pyramid: Training
+
+Source: athlete-supplied Quick Start Guide to Program Building, version 2.1, printed pages 204–219. This is a practical programming framework, separate from the Alberto Núñez source ledger and from peer-reviewed outcome evidence. The repository and model requests contain only the applicable principles, not the guide itself.
+
+The shared program-building prompt uses the guide's ordering: start from adherence and schedule feasibility, distribute the useful work, then settle on exercise choices, progression and rest. For stable isolation or machine exercises, rep progression can be more practical than forcing a load increment. When rotating variations, each keeps its own history. These are options to evaluate against the athlete's repeated observations. They are not new validation rules or changes to the logger, templates or set accounting.
+
+Do not import the numerical examples for weekly volume, frequency by training age, rep brackets, required deloads, loading waves, or direct-to-indirect credit. The guide's contest-cut advice is not a default for recreational cuts. Keep the existing evidence and approval rules and the athlete's preferences on logging and set formats.
