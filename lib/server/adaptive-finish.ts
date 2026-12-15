@@ -15,7 +15,7 @@ import { coachedWeek, helsinkiDate } from "@/lib/coaching/weekly-coach-calendar"
 import { parseMissedOccurrenceIds, parseWeeklyCoachPlan, weeklyOccurrenceFromSummary } from "@/lib/coaching/weekly-coach-runtime";
 import { finishChoiceSchema, readAdaptiveFinish, spacingAllowsMove, summaryObject, type FinishChoice } from "@/lib/coaching/adaptive-finish";
 import { weeklyDoseBand } from "@/lib/coaching/weekly-adaptation";
-import { isTemporaryExerciseChoice } from "@/lib/workouts/one-off-alternative";
+import { isOneOffAlternative } from "@/lib/workouts/one-off-alternative";
 import { designExcludedExerciseIds } from "@/lib/mesocycle-design/handoff";
 import { localSignal, readReport } from "@/lib/recovery/model";
 
@@ -32,7 +32,7 @@ async function buildOptions(userId: string, sessionId: string) {
   const select = {
     id: true, performedAt: true, programId: true, mesocycleId: true, prescriptionSummary: true, updatedAt: true,
     exercises: { select: { id: true, sortOrder: true, exerciseId: true, painFlag: true, exerciseChoiceIntent: true,
-      sets: { select: { id: true, isCompleted: true, painFlag: true } } } },
+      sets: { select: { id: true, isCompleted: true, painFlag: true, setTypeId: true } } } },
   } satisfies Prisma.WorkoutSessionSelect;
   const session = await data.workoutSession.findFirst({
     where: { id: sessionId, userId, status: "DRAFT", performedAt: { gte: week.start, lt: week.end } }, select,
@@ -44,8 +44,8 @@ async function buildOptions(userId: string, sessionId: string) {
     return unavailable("You’ve already added an adjustment to this workout.");
   if (session.exercises.some(item => item.painFlag || item.sets.some(set => set.painFlag)))
     return unavailable("Discomfort was logged in this workout, so the app is holding off on moving or adding work.");
-  if (session.exercises.some(item => isTemporaryExerciseChoice(item.exerciseChoiceIntent)))
-    return unavailable("This workout includes a temporary exercise swap, so the app is keeping the rest of the week as planned.");
+  if (session.exercises.some(item => isOneOffAlternative(item.exerciseChoiceIntent)))
+    return unavailable("This workout includes a one-off equivalent without a specific library exercise, so the app is keeping the rest of the week as planned.");
   if (!session.exercises.length || session.exercises.some(item => !item.sets.length || item.sets.some(set => !set.isCompleted)))
     return unavailable("The app still sees unfinished work in this session.");
 
@@ -127,7 +127,7 @@ async function buildOptions(userId: string, sessionId: string) {
   }));
   if (!candidates.length)
     return unavailable("The later workouts have no eligible exercise that you haven’t already done today.", minutesLeft);
-  const currentMuscles = new Set(catalog.filter(row => distinct.has(row.id)).flatMap(row => row.primaryMuscles.map(link => link.muscleId)));
+  const currentMuscles = new Set<string>();
   const actual = completedWeekBaseline(completed).sessions;
   const links = (row: typeof catalog[number]) => ({
     ...row, primaryMuscleIds: row.primaryMuscles.map(link => link.muscleId),
@@ -144,7 +144,10 @@ async function buildOptions(userId: string, sessionId: string) {
       sets: { where: { isCompleted: true }, select: { setType: { select: { multiplier: true } } } } } });
   for (const row of currentActual) {
     const dose = row.sets.reduce((sum, set) => sum + Number(set.setType.multiplier), 0);
-    for (const link of row.exercise.primaryMuscles) currentDose[link.muscleId] = (currentDose[link.muscleId] ?? 0) + dose;
+    for (const link of row.exercise.primaryMuscles) {
+      currentMuscles.add(link.muscleId);
+      currentDose[link.muscleId] = (currentDose[link.muscleId] ?? 0) + dose;
+    }
     for (const link of row.exercise.secondaryMuscles) currentDose[link.muscleId] = (currentDose[link.muscleId] ?? 0) + dose * Number(link.contributionEstimate ?? 0);
   }
   const muscleDose = (id: string) => (estimate.completed.muscleDose[id] ?? 0) + (estimate.notCompleted.muscleDose[id] ?? 0) + (currentDose[id] ?? 0);
@@ -299,10 +302,17 @@ export async function acceptAdaptiveFinish(sessionId: string, choice: FinishChoi
       await tx.$queryRaw`SELECT id FROM workout_session_exercises WHERE session_id = ${sessionId}::uuid ORDER BY id FOR UPDATE`;
       const current = await tx.workoutSession.findFirst({ where: { id: sessionId, userId, status: "DRAFT" },
         select: { prescriptionSummary: true, exercises: { select: { id: true, exerciseId: true, painFlag: true, exerciseChoiceIntent: true,
-          sets: { select: { id: true, isCompleted: true, painFlag: true } } } } } });
+          sets: { select: { id: true, isCompleted: true, painFlag: true, setTypeId: true } } } } } });
+      const reviewedItems = new Map(state.session.exercises.map(item => [item.id, item]));
       if (!current || readAdaptiveFinish(current.prescriptionSummary) || current.exercises.length !== state.session.exercises.length ||
-          current.exercises.some(item => item.exerciseId === selected.exerciseId || item.painFlag || isTemporaryExerciseChoice(item.exerciseChoiceIntent) ||
-            !item.sets.length || item.sets.some(set => !set.isCompleted || set.painFlag))) throw new Error("ADAPTIVE_STALE");
+          current.exercises.some(item => {
+            const reviewed = reviewedItems.get(item.id);
+            return !reviewed || reviewed.exerciseId !== item.exerciseId || reviewed.exerciseChoiceIntent !== item.exerciseChoiceIntent ||
+              item.exerciseId === selected.exerciseId || item.painFlag || isOneOffAlternative(item.exerciseChoiceIntent) ||
+              !item.sets.length || item.sets.length !== reviewed.sets.length ||
+              item.sets.some(set => !set.isCompleted || set.painFlag ||
+                !reviewed.sets.some(old => old.id === set.id && old.setTypeId === set.setTypeId));
+          })) throw new Error("ADAPTIVE_STALE");
       const sourceStarted = await tx.workoutSession.findFirst({ where: {
         userId, programId: state.session.programId, performedAt: { gte: state.week.start, lt: state.week.end },
         prescriptionSummary: { path: ["weeklyOccurrenceId"], equals: selected.sourceDayId },
