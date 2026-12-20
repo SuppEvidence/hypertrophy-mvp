@@ -70,8 +70,9 @@ export function adaptiveTrialDose(input: {
   projected: (id: string) => number;
   today: Record<string, number>;
   maxSets: 1 | 2;
+  previouslyTolerated: boolean;
 }) {
-  const { goals, primary, secondary, trainedToday, projected, today, maxSets } = input;
+  const { goals, primary, secondary, trainedToday, projected, today, maxSets, previouslyTolerated } = input;
   const target = goals.filter(row => primary.includes(row.muscleId) && trainedToday.has(row.muscleId) &&
       (row.priority === "GROW" || row.priority === "SPECIALIZE"))
     .sort((a, b) => Number(b.priority === "SPECIALIZE") - Number(a.priority === "SPECIALIZE") ||
@@ -87,6 +88,34 @@ export function adaptiveTrialDose(input: {
     });
   if (!fits(1)) return null;
   // Above the preferred dose, only offer the smallest trial within the useful range.
-  const sets = maxSets === 2 && projected(target.muscleId) + 2 <= target.preferred + 0.0001 && fits(2) ? 2 : 1;
+  const sets = previouslyTolerated && maxSets === 2 && projected(target.muscleId) + 2 <= target.preferred + 0.0001 && fits(2) ? 2 : 1;
   return { target, sets };
+}
+
+
+type TrialExercise = Extract<FinishChoice, { kind: "TRIAL" }> & { name: string; minutes: number; reason: string };
+export type TrialPattern = {
+  id: string; name: string; muscleName: string; minSets: number; maxSets: number; exercises: TrialExercise[];
+};
+
+/** Candidates arrive in coaching order; the first group is the recommended pattern. */
+export function groupAdaptiveTrials(trials: (TrialExercise & {
+  patternId: string; patternName: string; muscleId: string; muscleName: string;
+})[]): TrialPattern[] {
+  const groups = new Map<string, TrialPattern>();
+  for (const trial of trials) {
+    const { patternId, patternName, muscleId, muscleName, kind, exerciseId, setTypeIds, name, minutes, reason } = trial;
+    const id = `${muscleId}:${patternId}`;
+    const count = setTypeIds.length;
+    const exercise = { kind, exerciseId, setTypeIds, name, minutes, reason };
+    const group = groups.get(id);
+    if (group) {
+      group.exercises.push(exercise);
+      group.minSets = Math.min(group.minSets, count);
+      group.maxSets = Math.max(group.maxSets, count);
+    } else {
+      groups.set(id, { id, name: patternName, muscleName, minSets: count, maxSets: count, exercises: [exercise] });
+    }
+  }
+  return [...groups.values()];
 }
