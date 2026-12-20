@@ -1,22 +1,27 @@
 import { z } from "zod";
 import type { WeeklyCoachPlan } from "./weekly-coach-policy";
 
-export const finishChoiceSchema = z.object({
-  kind: z.enum(["MOVE", "TRIAL"]),
+const finishChoice = z.object({
   exerciseId: z.string().uuid(),
-  sourceDayId: z.string().uuid(),
-  sourceSlotId: z.string().max(160),
   setTypeIds: z.array(z.string().uuid()).min(1).max(2),
 });
+const source = { sourceDayId: z.string().uuid(), sourceSlotId: z.string().max(160) };
+const moveChoice = finishChoice.extend({ kind: z.literal("MOVE"), ...source });
+const trialChoice = finishChoice.extend({ kind: z.literal("TRIAL"),
+  // Older trial records carried a later slot. New library trials have no source.
+  sourceDayId: source.sourceDayId.optional(), sourceSlotId: source.sourceSlotId.optional(),
+});
+export const finishChoiceSchema = z.discriminatedUnion("kind", [moveChoice, trialChoice]);
 export type FinishChoice = z.infer<typeof finishChoiceSchema>;
-export const finishRecordSchema = finishChoiceSchema.extend({
+const record = {
   itemId: z.string().uuid(),
   planId: z.string().uuid(),
   done: z.number().int().min(0).max(2).optional(),
   credited: z.number().int().min(0).max(2).optional(),
   releasedDay: z.string().optional(),
   reason: z.string().max(400),
-});
+};
+export const finishRecordSchema = z.discriminatedUnion("kind", [moveChoice.extend(record), trialChoice.extend(record)]);
 export type FinishRecord = z.infer<typeof finishRecordSchema>;
 
 export function summaryObject(value: unknown): Record<string, unknown> {
@@ -53,4 +58,35 @@ export function applyMovedWork(plan: WeeklyCoachPlan, marker: FinishRecord, done
 export function spacingAllowsMove(priorGap: number, nextGap: number, originalNextGap: number) {
   // Date-only evidence cannot show the exact hours, so don't automatically crowd exposures.
   return priorGap >= 2 && nextGap >= Math.min(2, originalNextGap);
+}
+
+
+type TrialGoal = { muscleId: string; priority: string; preferred: number; upper: number };
+export function adaptiveTrialDose(input: {
+  goals: TrialGoal[];
+  primary: string[];
+  secondary: { muscleId: string; fraction: number }[];
+  trainedToday: ReadonlySet<string>;
+  projected: (id: string) => number;
+  today: Record<string, number>;
+  maxSets: 1 | 2;
+}) {
+  const { goals, primary, secondary, trainedToday, projected, today, maxSets } = input;
+  const target = goals.filter(row => primary.includes(row.muscleId) && trainedToday.has(row.muscleId) &&
+      (row.priority === "GROW" || row.priority === "SPECIALIZE"))
+    .sort((a, b) => Number(b.priority === "SPECIALIZE") - Number(a.priority === "SPECIALIZE") ||
+      (b.preferred - projected(b.muscleId)) - (a.preferred - projected(a.muscleId)))[0];
+  if (!target) return null;
+  const fits = (sets: number) => primary.every(id => (today[id] ?? 0) + sets <= 6) &&
+    goals.every(goal => {
+      const isPrimary = primary.includes(goal.muscleId);
+      const credit = isPrimary ? 1 : secondary.find(link => link.muscleId === goal.muscleId)?.fraction ?? 0;
+      if (!credit) return true;
+      if (goal.priority === "INDIRECT_ONLY") return !isPrimary;
+      return projected(goal.muscleId) + sets * credit <= goal.upper + 0.0001;
+    });
+  if (!fits(1)) return null;
+  // Above the preferred dose, only offer the smallest trial within the useful range.
+  const sets = maxSets === 2 && projected(target.muscleId) + 2 <= target.preferred + 0.0001 && fits(2) ? 2 : 1;
+  return { target, sets };
 }

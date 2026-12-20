@@ -13,7 +13,8 @@ import { completedWeekBaseline } from "@/lib/coaching/weekly-coach-baseline";
 import { approvedWeekDose } from "@/lib/coaching/weekly-coach-dose";
 import { coachedWeek, helsinkiDate } from "@/lib/coaching/weekly-coach-calendar";
 import { parseMissedOccurrenceIds, parseWeeklyCoachPlan, weeklyOccurrenceFromSummary } from "@/lib/coaching/weekly-coach-runtime";
-import { finishChoiceSchema, readAdaptiveFinish, spacingAllowsMove, summaryObject, type FinishChoice } from "@/lib/coaching/adaptive-finish";
+import { adaptiveTrialDose, finishChoiceSchema, readAdaptiveFinish, spacingAllowsMove, summaryObject, type FinishChoice } from "@/lib/coaching/adaptive-finish";
+import { bodybuildingTargetWhere } from "@/lib/muscles/bodybuilding-targets";
 import { weeklyDoseBand } from "@/lib/coaching/weekly-adaptation";
 import { isOneOffAlternative } from "@/lib/workouts/one-off-alternative";
 import { designExcludedExerciseIds } from "@/lib/mesocycle-design/handoff";
@@ -21,7 +22,10 @@ import { localSignal, readReport } from "@/lib/recovery/model";
 
 const dbId = z.string().uuid();
 const elapsedDays = (later: string, earlier: string) => (Date.parse(later) - Date.parse(earlier)) / 86_400_000;
-type Option = FinishChoice & { name: string; from: string; minutes: number; reason: string; release: boolean };
+type OptionDetails = { name: string; minutes: number; reason: string; release: boolean };
+type MoveOption = Extract<FinishChoice, { kind: "MOVE" }> & OptionDetails & { from: string };
+type TrialOption = Extract<FinishChoice, { kind: "TRIAL" }> & OptionDetails & { from?: never };
+type Option = MoveOption | TrialOption;
 
 const unavailable = (reason: string, minutesLeft: number | null = null) => ({ reason, minutesLeft });
 
@@ -77,7 +81,7 @@ async function buildOptions(userId: string, sessionId: string) {
     loadCompletedWeekSessions(userId, new Date(+week.start - 7 * 86_400_000), week.end),
     session.mesocycleId ? data.programMesocycle.findFirst({
       where: { id: session.mesocycleId, userId, isArchived: false },
-      select: { phase: true, approvedDesign: true, musclePriorities: { select: {
+      select: { phase: true, approvedDesign: true, musclePriorities: { where: { muscle: bodybuildingTargetWhere }, select: {
         muscleId: true, priority: true, coachTargetWeeklySets: true, rangeMinimumSets: true, rangeMaximumSets: true,
         muscle: { select: { name: true } },
       } } },
@@ -103,30 +107,45 @@ async function buildOptions(userId: string, sessionId: string) {
   })]);
   const future = plan.workouts.filter(day => day.date > week.today && !locked.has(day.id));
   const remaining = plan.workouts.filter(day => !locked.has(day.id));
-  if (!future.length)
-    return unavailable("There’s no later unstarted workout in this week to move work from or use for an add-on.", minutesLeft);
   if (!checkin || readReport(checkin.report).status === "UNKNOWN")
     return unavailable("There’s no recent local recovery check-in to support a change today.", minutesLeft);
   const excluded = new Set(designExcludedExerciseIds(block?.approvedDesign));
   const distinct = new Set(session.exercises.map(item => item.exerciseId));
-  const allIds = [...new Set([...distinct, ...remaining.flatMap(day => day.items.map(item => item.exerciseId))])];
-  const catalog = await data.exercise.findMany({ where: { id: { in: allIds }, ...activeExerciseWhere(userId) },
+  const normal = setTypes.find(row => row.slug === "normal" && !row.isIntensifier && Number(row.multiplier) === 1);
+  const recentSince = new Date(+now - 42 * 86_400_000);
+  const trialHistoryWhere = {
+    painFlag: false, OR: [{ exerciseChoiceIntent: null }, { exerciseChoiceIntent: { notIn: ["TEMPORARY", "ONE_OFF_EQUIVALENT"] } }],
+    session: { userId, status: "COMPLETED", performedAt: { gte: recentSince, lt: now } },
+  } satisfies Prisma.WorkoutSessionExerciseWhereInput;
+  const enoughRecovery = metrics?.readiness != null && metrics.readiness >= 4 && (metrics.manualFatigue ?? 0) <= 2;
+  const phaseAllowsTrial = block?.phase === "PUSH" && phase != null && phase.phase !== "CUTTING";
+  const lookForTrial = Boolean(normal && enoughRecovery && phaseAllowsTrial);
+  // An approved early session next week can constrain spacing, but its sets never count toward this week’s range.
+  const nextPlanRecord = lookForTrial && elapsedDays(helsinkiDate(week.end), week.today) < 2
+    ? await data.weeklyCoachPlan.findFirst({ where: { userId, programId: session.programId, weekStart: coachedWeek(week.end).dbWeekStart, status: "APPROVED" },
+        select: { allocation: true, proposal: true, missedIds: true } }) : null;
+  const nextPlan = nextPlanRecord && (parseWeeklyCoachPlan(nextPlanRecord.allocation) ?? parseWeeklyCoachPlan(nextPlanRecord.proposal));
+  const nextNear = nextPlan?.workouts.filter(day => elapsedDays(day.date, week.today) < 2 &&
+    !parseMissedOccurrenceIds(nextPlanRecord?.missedIds).includes(day.id)) ?? [];
+  const allIds = [...new Set([...remaining, ...nextNear].flatMap(day => day.items.map(item => item.exerciseId)))];
+  const catalog = await data.exercise.findMany({ where: { AND: [activeExerciseWhere(userId), { OR: [
+    { id: { in: allIds } },
+    ...(lookForTrial ? [{ sessionExercises: { some: trialHistoryWhere } }] : []),
+  ] }] },
     select: { id: true, name: true, movementGroupId: true, defaultMinReps: true, defaultMaxReps: true,
       primaryMuscles: { select: { muscleId: true, muscle: { select: { slug: true } } } },
       secondaryMuscles: { select: { muscleId: true, contributionEstimate: true, muscle: { select: { slug: true } } } },
       coachingProfiles: { where: { userId }, select: { preference: true } } } });
   // When dose accounting is incomplete, don't treat missing work as room to add more.
-  const unknown = remaining.some(day => day.items.some(item => !catalog.some(row => row.id === item.exerciseId)));
   const byId = new Map(catalog.map(row => [row.id, row]));
+  const unknown = remaining.some(day => day.items.some(item => !byId.has(item.exerciseId)));
   const regular = new Set(setTypes.filter(row => !row.isIntensifier && Number(row.multiplier) === 1).map(row => row.id));
+  const eligible = (exercise: typeof catalog[number]) => !distinct.has(exercise.id) && exercise.primaryMuscles.length > 0 &&
+    !excluded.has(exercise.id) && !exercise.coachingProfiles.some(row => row.preference === "AVOID");
   const candidates = future.flatMap(day => day.items.flatMap(item => {
     const exercise = byId.get(item.exerciseId);
-    if (!exercise || distinct.has(item.exerciseId) || !exercise.primaryMuscles.length || excluded.has(item.exerciseId) ||
-        exercise.coachingProfiles.some(row => row.preference === "AVOID")) return [];
-    return [{ day, item, exercise }];
+    return exercise && eligible(exercise) ? [{ day, item, exercise }] : [];
   }));
-  if (!candidates.length)
-    return unavailable("The later workouts have no eligible exercise that you haven’t already done today.", minutesLeft);
   const currentMuscles = new Set<string>();
   const actual = completedWeekBaseline(completed).sessions;
   const links = (row: typeof catalog[number]) => ({
@@ -151,38 +170,36 @@ async function buildOptions(userId: string, sessionId: string) {
     for (const link of row.exercise.secondaryMuscles) currentDose[link.muscleId] = (currentDose[link.muscleId] ?? 0) + dose * Number(link.contributionEstimate ?? 0);
   }
   const muscleDose = (id: string) => (estimate.completed.muscleDose[id] ?? 0) + (estimate.notCompleted.muscleDose[id] ?? 0) + (currentDose[id] ?? 0);
-  const enoughRecovery = metrics?.readiness != null && metrics.readiness >= 4 && (metrics.manualFatigue ?? 0) <= 2 &&
-    readReport(checkin?.report).status !== "UNKNOWN";
   const recentPain = new Set(completed.flatMap(row => row.exercises.filter(item =>
     item.painFlag || item.sets.some(set => set.painFlag)).map(item => item.exerciseId)));
   const planMuscles = (day: typeof current, id: string, omit?: string) => day.items.some(item => item.sourceSlotId !== omit &&
     byId.get(item.exerciseId)?.primaryMuscles.some(link => link.muscleId === id));
-  const move: Option[] = [];
-  const trials: Array<Option & { priority: number }> = [];
-  let moveBlock = { stage: 0, reason: "Recent discomfort rules out the available exercises." };
-  let trialBlock = moveBlock;
+  const move: MoveOption[] = [];
+  const trials: Array<TrialOption & { priority: number; gap: number; overlap: number }> = [];
+  let moveBlock = { stage: 0, reason: !future.length ? "No later workout is available to move work from." :
+    !candidates.length ? "No later workout has a suitable exercise that you haven’t done today." : "Recent discomfort rules out the available exercises." };
+  let trialBlock = "No familiar exercise in your active library fits today’s training focus.";
   function recordMoveBlock(stage: number, reason: string) {
     if (stage > moveBlock.stage) moveBlock = { stage, reason };
   }
-  function recordTrialBlock(stage: number, reason: string) {
-    if (stage > trialBlock.stage) trialBlock = { stage, reason };
-  }
-  for (const { day, item, exercise } of candidates) {
-    if (recentPain.has(exercise.id)) continue;
+  function tolerable(exercise: typeof catalog[number]) {
+    if (recentPain.has(exercise.id)) return false;
     const involved = [...exercise.primaryMuscles, ...exercise.secondaryMuscles].map(link => link.muscle?.slug ?? "");
-    const relevantIssue = issues.some(issue => localSignal(issue) !== "RESOLVED" &&
+    return !issues.some(issue => localSignal(issue) !== "RESOLVED" &&
       (issue.exerciseId === exercise.id || (issue.exerciseId === null &&
         (issue.location === "OTHER" || ["SHOULDER","ELBOW","WRIST_HAND","NECK_UPPER_BACK","LOW_BACK","HIP_GROIN","KNEE","ANKLE_FOOT"].includes(issue.location) ||
         involved.some(slug => slug.toUpperCase().replaceAll("-", "_").includes(issue.location))))));
-    if (relevantIssue) continue;
+  }
+  const priorGap = (id: string) => Math.min(Infinity, ...actual.filter(row => row.date <= week.today && (row.muscles[id] ?? 0) >= 1)
+    .map(row => elapsedDays(week.today, row.date)));
+  for (const { day, item, exercise } of candidates) {
+    if (!tolerable(exercise)) continue;
     const sameFocus = exercise.primaryMuscles.some(link => currentMuscles.has(link.muscleId));
     // Keep transfers small; finish with a distinct exercise, not another round of an earlier one.
     const count = minutesLeft >= finishMinutes(2) + 3 ? Math.min(2, item.sets, 36 - currentSetCount) : 1;
     const setTypeIds = item.setTypeIds.slice(-count);
     const primary = exercise.primaryMuscles.map(link => link.muscleId);
     const nearNext = primary.some(id => remaining.some(next => next.date < day.date && elapsedDays(next.date, week.today) < 2 && planMuscles(next, id)));
-    const priorGap = (id: string) => Math.min(Infinity, ...actual.filter(row => row.date <= week.today && (row.muscles[id] ?? 0) >= 1)
-      .map(row => elapsedDays(week.today, row.date)));
     const originalGap = elapsedDays(day.date, week.today);
     const sourceStillHits = primary.some(id => item.sets > count || planMuscles(day, id, item.sourceSlotId));
     const priorOpen = primary.some(id => remaining.some(prev => prev.date <= week.today && planMuscles(prev, id)));
@@ -202,51 +219,59 @@ async function buildOptions(userId: string, sessionId: string) {
         reason: release ? "This is the only work left on that day. Logging it here can free the day without adding weekly volume."
           : "Bring planned work forward and shorten the later session. Weekly dose stays the same for sets logged in the same format." });
     }
-    const normal = setTypes.find(row => row.slug === "normal" && regular.has(row.id));
-    if (!normal || unknown || estimate.notCompleted.unknownItems) {
-      recordTrialBlock(1, "The regular set format or the full planned volume couldn’t be verified.");
-      continue;
+  }
+  if (!phaseAllowsTrial) {
+    trialBlock = "Your current training or nutrition phase doesn’t support an extra volume trial.";
+  } else if (!enoughRecovery) {
+    trialBlock = "Recent readiness and fatigue entries don’t support adding volume.";
+  } else if (!normal || unknown || estimate.notCompleted.unknownItems) {
+    trialBlock = "The regular set format or the full planned volume couldn’t be verified.";
+  } else {
+    const goals = (block?.musclePriorities ?? []).map(goal => ({
+      muscleId: goal.muscleId, priority: goal.priority, preferred: Number(goal.coachTargetWeeklySets),
+      upper: weeklyDoseBand(Number(goal.coachTargetWeeklySets), Number(goal.rangeMinimumSets), Number(goal.rangeMaximumSets)).upper,
+      name: goal.muscle.name,
+    }));
+    const maxSets = minutesLeft >= finishMinutes(2) + 3 && currentSetCount <= 34 ? 2 : 1;
+    const nearWork = [...remaining.filter(day => elapsedDays(day.date, week.today) < 2), ...nextNear];
+    const unknownNearWork = nearWork.some(day => day.items.some(item => !byId.has(item.exerciseId)));
+    let bestStage = 0;
+    const blocked = (stage: number, reason: string) => {
+      if (stage >= bestStage) { bestStage = stage; trialBlock = reason; }
+    };
+    for (const exercise of catalog.filter(eligible)) {
+      const { primaryMuscleIds: primary, secondaryMuscles: secondary } = links(exercise);
+      if (!primary.some(id => currentMuscles.has(id))) continue;
+      if (!tolerable(exercise)) {
+        blocked(1, "Recent discomfort rules out the relevant exercises.");
+        continue;
+      }
+      if (unknownNearWork ||
+          primary.some(id => priorGap(id) < 2 || nearWork.some(day => planMuscles(day, id)))) {
+        blocked(2, "An add-on could crowd a recent or upcoming exposure for the same muscle.");
+        continue;
+      }
+      const dose = adaptiveTrialDose({ goals, primary, secondary, trainedToday: currentMuscles,
+        projected: muscleDose, today: currentDose, maxSets });
+      if (!dose) {
+        blocked(3, "No extra set fits both today’s workload and the projected weekly range for the muscles it would train.");
+        continue;
+      }
+      const { target, sets } = dose;
+      const name = goals.find(goal => goal.muscleId === target.muscleId)!.name;
+      const projected = muscleDose(target.muscleId);
+      trials.push({ kind: "TRIAL", exerciseId: exercise.id, setTypeIds: Array.from({ length: sets }, () => normal.id),
+        name: exercise.name, minutes: finishMinutes(sets), release: false, priority: target.priority === "SPECIALIZE" ? 0 : 1,
+        gap: target.preferred - projected, overlap: primary.length + secondary.filter(link => link.fraction > 0).length,
+        reason: `${name} is projected at ${projected.toFixed(1)} effective sets. ${sets === 1 ? "One regular set brings" : "Two regular sets bring"} it to ${(projected + sets).toFixed(1)} within the existing range. The weekly plan stays as saved.` });
     }
-    if (!sameFocus || nearNext || priorOpen ||
-        originalGap < 2 || !primary.every(id => priorGap(id) >= 2 && (currentDose[id] ?? 0) + 1 <= 6)) {
-      recordTrialBlock(2, "No available exercise fits today’s muscle focus, workload, and spacing for an extra set.");
-      continue;
-    }
-    if (!block || block.phase !== "PUSH" || !phase || phase.phase === "CUTTING") {
-      recordTrialBlock(3, "Your current training or nutrition phase doesn’t support an extra volume trial.");
-      continue;
-    }
-    if (!enoughRecovery) {
-      recordTrialBlock(4, "Recent readiness and fatigue entries don’t give a strong enough signal for extra volume.");
-      continue;
-    }
-    const goals = block.musclePriorities;
-    const impacted = links(exercise);
-    const doseCredit = (id: string) => primary.includes(id) ? 1 : impacted.secondaryMuscles.find(link => link.muscleId === id)?.fraction ?? 0;
-    const target = goals.find(goal => primary.includes(goal.muscleId) && ["GROW", "SPECIALIZE"].includes(goal.priority) &&
-      muscleDose(goal.muscleId) < Number(goal.coachTargetWeeklySets) - 0.1 &&
-      muscleDose(goal.muscleId) + 1 <= Number(goal.rangeMaximumSets) + 0.0001);
-    if (!target || goals.some(goal => {
-      const credit = doseCredit(goal.muscleId);
-      if (!credit) return false;
-      if (goal.priority === "INDIRECT_ONLY") return primary.includes(goal.muscleId);
-      const { upper } = weeklyDoseBand(Number(goal.coachTargetWeeklySets), Number(goal.rangeMinimumSets), Number(goal.rangeMaximumSets));
-      return muscleDose(goal.muscleId) + credit > upper + 0.0001;
-    })) {
-      recordTrialBlock(5, "No eligible priority muscle is below its preferred dose with room for this extra set.");
-      continue;
-    }
-    trials.push({ kind: "TRIAL", exerciseId: exercise.id, sourceDayId: day.id, sourceSlotId: item.sourceSlotId, setTypeIds: [normal.id],
-      name: exercise.name, from: day.date, minutes: finishMinutes(1), release: false, priority: target.priority === "SPECIALIZE" ? 0 : 1,
-      reason: `${target.muscle.name} is projected at ${muscleDose(target.muscleId).toFixed(1)} effective sets. One regular set brings it to ${(muscleDose(target.muscleId) + 1).toFixed(1)} within the existing range. The later workout stays as planned.` });
   }
   move.sort((a, b) => Number(b.release) - Number(a.release) || b.from.localeCompare(a.from));
-  trials.sort((a, b) => a.priority - b.priority);
+  trials.sort((a, b) => a.priority - b.priority || b.gap - a.gap || a.overlap - b.overlap || a.name.localeCompare(b.name));
   // One comparable regular working set per recent completed exposure, not raw tonnage.
   const trialIds = [...new Set(trials.map(row => row.exerciseId))];
   const trialHistory = trialIds.length ? await data.workoutSessionExercise.findMany({ where: {
-    exerciseId: { in: trialIds }, painFlag: false, OR: [{ exerciseChoiceIntent: null }, { exerciseChoiceIntent: { notIn: ["TEMPORARY", "ONE_OFF_EQUIVALENT"] } }],
-    session: { userId, status: "COMPLETED", performedAt: { gte: new Date(+now - 42 * 86_400_000), lt: now } },
+    exerciseId: { in: trialIds }, ...trialHistoryWhere,
   }, orderBy: { session: { performedAt: "desc" } }, take: 100, select: { exerciseId: true, sessionId: true,
     sets: { where: { isCompleted: true, setTypeId: { in: [...regular] } }, orderBy: { setNumber: "asc" },
       select: { weight: true, reps: true, rir: true, painFlag: true, intensifierDetails: true } },
@@ -262,11 +287,10 @@ async function buildOptions(userId: string, sessionId: string) {
       Number(latest.weight) >= Number(set.weight) && latest.reps! >= set.reps! - 1);
   });
   if (trial) trial.reason = `${trial.reason} The last three comparable logs were stable and today's recovery check supports a small trial.`.slice(0, 400);
-  const options = [move[0], trial].filter((row): row is Option => Boolean(row));
+  const options: Option[] = [...move.slice(0, 1), ...(trial ? [trial] : [])];
   if (!options.length) {
-    if (trials.length) recordTrialBlock(6, "Recent comparable sets don’t provide enough evidence of stable performance for an extra set.");
-    return unavailable(moveBlock.reason === trialBlock.reason ? moveBlock.reason :
-      `Move: ${moveBlock.reason} Extra set: ${trialBlock.reason}`, minutesLeft);
+    if (trials.length) trialBlock = "Recent comparable sets don’t provide enough evidence of stable performance for an add-on.";
+    return unavailable(`Move: ${moveBlock.reason} Add-on: ${trialBlock}`, minutesLeft);
   }
   return { session, record, week, occurrenceId, minutesLeft, options, catalog };
 }
@@ -313,11 +337,13 @@ export async function acceptAdaptiveFinish(sessionId: string, choice: FinishChoi
               item.sets.some(set => !set.isCompleted || set.painFlag ||
                 !reviewed.sets.some(old => old.id === set.id && old.setTypeId === set.setTypeId));
           })) throw new Error("ADAPTIVE_STALE");
-      const sourceStarted = await tx.workoutSession.findFirst({ where: {
-        userId, programId: state.session.programId, performedAt: { gte: state.week.start, lt: state.week.end },
-        prescriptionSummary: { path: ["weeklyOccurrenceId"], equals: selected.sourceDayId },
-      }, select: { id: true } });
-      if (sourceStarted) throw new Error("ADAPTIVE_STALE");
+      if (selected.kind === "MOVE") {
+        const sourceStarted = await tx.workoutSession.findFirst({ where: {
+          userId, programId: state.session.programId, performedAt: { gte: state.week.start, lt: state.week.end },
+          prescriptionSummary: { path: ["weeklyOccurrenceId"], equals: selected.sourceDayId },
+        }, select: { id: true } });
+        if (sourceStarted) throw new Error("ADAPTIVE_STALE");
+      }
       const item = await tx.workoutSessionExercise.create({ data: {
         sessionId, exerciseId: exercise.id, exerciseChoiceIntent: "TEMPORARY", sortOrder: 1 + Math.max(...state.session.exercises.map(row => row.sortOrder)),
         prescribedPlannedSets: selected.setTypeIds.length, basePlannedSets: 0, prescribedMinReps: minReps, prescribedMaxReps: maxReps,

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { applyMovedWork, completedAdaptiveSets, readAdaptiveFinish, spacingAllowsMove, type FinishRecord } from "../lib/coaching/adaptive-finish";
+import { adaptiveTrialDose, applyMovedWork, finishChoiceSchema, completedAdaptiveSets, readAdaptiveFinish, spacingAllowsMove, type FinishRecord } from "../lib/coaching/adaptive-finish";
 import { WeeklyCoachPlanSchema } from "../lib/coaching/weekly-coach-policy";
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const marker: FinishRecord = { kind: "MOVE", itemId: id(1), planId: id(2), exerciseId: id(3), sourceDayId: id(4),
@@ -36,3 +36,26 @@ assert.equal(spacingAllowsMove(1, 3, 3), false);
 assert.equal(spacingAllowsMove(2, 1, 3), false);
 assert.equal(spacingAllowsMove(2, 1, 1), true);
 console.log("Adaptive finish: partial and full transfer, source protection, trial isolation, and spacing passed.");
+
+
+const libraryTrial: FinishRecord = { kind: "TRIAL", itemId: id(1), planId: id(2),
+  exerciseId: id(9), setTypeIds: [id(6), id(6)], reason: "Add leg extensions" };
+assert.deepEqual(readAdaptiveFinish({ adaptiveFinish: libraryTrial }), libraryTrial);
+assert.deepEqual(readAdaptiveFinish({ adaptiveFinish: { ...marker, kind: "TRIAL" } }), { ...marker, kind: "TRIAL" });
+assert.equal(finishChoiceSchema.safeParse({ ...libraryTrial, kind: "MOVE" }).success, false);
+assert.equal(applyMovedWork(plan, libraryTrial, 2, new Set(), "2026-12-18"), null);
+
+const quads = { muscleId: "quads", priority: "GROW", preferred: 10, upper: 12 };
+const dose = (done: number, upcoming: number, maxSets: 1 | 2 = 2) => adaptiveTrialDose({
+  goals: [quads], primary: ["quads"], secondary: [], trainedToday: new Set(["quads"]),
+  projected: () => done + 3 + upcoming, today: { quads: 3 }, maxSets,
+});
+assert.equal(dose(5, 0)?.sets, 2, "Two sets can fit at the end of the week with no workout to move from");
+assert.equal(dose(5, 0, 1)?.sets, 1, "The remaining time may fit only one set");
+assert.equal(dose(5, 2)?.sets, 1, "A modest trial can fit above the preferred dose");
+assert.equal(dose(5, 4), null, "Count both today’s sets and the rest of the approved week");
+assert.equal(adaptiveTrialDose({ goals: [quads, { muscleId: "glutes", priority: "MAINTAIN", preferred: 7, upper: 8 }],
+  primary: ["quads"], secondary: [{ muscleId: "glutes", fraction: 0.5 }], trainedToday: new Set(["quads"]),
+  projected: id => id === "quads" ? 8 : 7.5, today: { quads: 3 }, maxSets: 2 })?.sets, 1,
+  "An overlapping muscle's weekly ceiling can reduce a trial to one set");
+console.log("Library add-ons: source-free and legacy records, final workout, time limit, projected dose and overlap passed.");

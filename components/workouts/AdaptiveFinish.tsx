@@ -61,7 +61,7 @@ export function AdaptiveFinish({ sessionId, initialSets }: { sessionId: string; 
         } catch {
           setMessage("Couldn’t add the exercise. Check the logger before trying again.");
         }
-      })}>{option.release ? "Move sets and free the later day if completed" : option.kind === "MOVE" ? "Move sets into this workout" : "Add one trial set"}</Button>
+      })}>{option.release ? "Move sets and free the later day if completed" : option.kind === "MOVE" ? "Move sets into this workout" : option.setTypeIds.length === 1 ? "Add one trial set" : "Add two trial sets"}</Button>
     </div>)}
     {message ? <p role="status" className="text-xs text-amber-200">{message}</p> : null}
   </div>;
