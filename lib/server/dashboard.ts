@@ -1,4 +1,5 @@
 
+import { bodybuildingTargetWhere } from "@/lib/muscles/bodybuilding-targets";
 import { getUserExercisePrisma } from "@/lib/server/effective-exercise-data";
 
 import { phaseLabels, programTypeLabels, volumeWindowLabels } from "@/lib/programs/options";
@@ -136,7 +137,7 @@ export async function getVolumeReviewBlock(userId: string) {
   if (selected?.status !== "Current") return { program, mesocycle: null };
   const mesocycle = await prisma.programMesocycle.findFirst({
     where: { id: selected.id, userId },
-    include: { musclePriorities: { include: { muscle: true }, orderBy: { muscle: { sortOrder: "asc" } } } },
+    include: { musclePriorities: { where: { muscle: bodybuildingTargetWhere }, include: { muscle: true }, orderBy: { muscle: { sortOrder: "asc" } } } },
   });
   return { program, mesocycle };
 }

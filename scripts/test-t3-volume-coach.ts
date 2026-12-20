@@ -81,6 +81,13 @@ const response: ProgrammingRecommendations = { globalSummary: "Review", bodyComp
     recommendedOptionKey: "OPTION_A", options: [option], keepAsIsRationale: "Keep if preferred" }] };
 assert.equal(validateT3Review(response, context).parsed.assessments[0].recommendedRangeMaximum, 18, "Range revisions are independent of dose-step limits");
 assert.equal(validateT3Review(response, context).parsed.decisions.length, 1);
+const withHiddenTarget = structuredClone(response);
+withHiddenTarget.assessments.push({ ...assessment, muscleId: "toe-extensors", muscleName: "Toe extensors" });
+withHiddenTarget.decisions.push({ ...response.decisions[0], targetMuscleId: "toe-extensors", targetMuscleName: "Toe extensors" });
+const filteredReview = validateT3Review(withHiddenTarget, context).parsed;
+assert.deepEqual(filteredReview.assessments.map(row => row.muscleId), ["chest"]);
+assert.deepEqual(filteredReview.decisions.map(row => row.targetMuscleId), ["chest"]);
+
 const badOption = structuredClone(response);
 badOption.decisions[0].options[0].movementChanges[0].movementPatternId = "unknown";
 const recovered = validateT3Review(badOption, context);

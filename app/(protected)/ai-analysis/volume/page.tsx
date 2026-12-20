@@ -1,3 +1,5 @@
+import { isBodybuildingTarget } from "@/lib/muscles/bodybuilding-targets";
+import { muscleDefinition } from "@/lib/muscles/catalog";
 import { volumeFollowUpExpectation } from "@/lib/coaching/decision-follow-up";
 import { DecisionFollowUpFields } from "@/components/coaching/DecisionFollowUpFields";
 import { ReviewProgress } from "@/components/coaching/ReviewProgress";
@@ -75,6 +77,7 @@ export default async function VolumeRecommendationsPage({
       userId,
       mesocycleId: mesocycle?.id ?? "00000000-0000-0000-0000-000000000000",
       decisionType: "T3_MUSCLE_VOLUME",
+      targetMuscleId: { in: mesocycle?.musclePriorities.map((row) => row.muscleId) ?? [] },
       status: { in: ["PENDING", "SELECTED"] },
     },
     orderBy: { createdAt: "desc" },
@@ -316,7 +319,7 @@ export default async function VolumeRecommendationsPage({
                           {preview.success ? <div className="mt-3 space-y-1 text-xs text-slate-300">
                             <p className="font-semibold">{isSelected ? "Applied changes" : "Changes if approved"}{preview.data.implementationKind === "MESOCYCLE_STRUCTURE" ? " · this mesocycle" : ""}</p>
                             {preview.data.slots.map((slot) => <p key={slot.id}>{slot.template} · {slot.exercise}: {slot.before} → {slot.after} sets{slot.before === 0 ? " · add slot" : slot.after === 0 ? " · remove slot" : ""}</p>)}
-                            {preview.data.muscles.map((muscle) => <p key={muscle.muscleId}>{muscle.name}: {muscle.before} → {muscle.after} effective sets/week</p>)}
+                            {preview.data.muscles.filter((muscle) => isBodybuildingTarget({ slug: muscleDefinition(muscle)?.slug ?? "" })).map((muscle) => <p key={muscle.muscleId}>{muscle.name}: {muscle.before} → {muscle.after} effective sets/week</p>)}
                             <p className="text-slate-500">Later reviews assess this change using your logged response across comparable exposures.</p>
                             <p className="text-slate-500">Physical changes follow workout repeat frequency and may differ from the requested effective-set increment. Secondary effects are included above. These edits apply to this mesocycle; base templates and already approved weekly workouts are not overwritten.</p>
                           </div> : !refreshed && !covered ? <p className="mt-2 text-xs text-amber-200">Run a new volume review to preview this older option.</p> : null}

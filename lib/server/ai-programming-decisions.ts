@@ -1,5 +1,6 @@
 "use server";
 
+import { bodybuildingTargetWhere, nonBodybuildingTargetSlugs } from "@/lib/muscles/bodybuilding-targets";
 import { readAdaptiveFinish } from "@/lib/coaching/adaptive-finish";
 
 import { createFollowUp, followUpFromForm, volumeFollowUpExpectation, followUpSchema } from "@/lib/coaching/decision-follow-up";
@@ -205,6 +206,14 @@ async function buildProgrammingContext(userId: string) {
   const programId = dashboard.activeProgram.id;
   const mesocycleId = dashboard.mesocycle.id;
 
+  const hiddenMuscleIds = new Set((await prisma.muscle.findMany({
+    where: { slug: { in: nonBodybuildingTargetSlugs } },
+    select: { id: true },
+  })).map((row) => row.id));
+  const visibleMuscleLink = (row: { muscleId: string }) => !hiddenMuscleIds.has(row.muscleId);
+  const visibleDose = (dose: Record<string, number>) =>
+    Object.fromEntries(Object.entries(dose).filter(([id]) => !hiddenMuscleIds.has(id)));
+
   const [program, mesocycle, recentSessions, priorDecisions, exerciseCatalog, historicalMesocycles] =
     await Promise.all([
       prisma.program.findFirst({
@@ -222,10 +231,12 @@ async function buildProgrammingContext(userId: string) {
         where: { id: mesocycleId, userId },
         include: {
           musclePriorities: {
+            where: { muscle: bodybuildingTargetWhere },
             include: { muscle: true },
             orderBy: { muscle: { sortOrder: "asc" } },
           },
           volumeTargets: {
+            where: { muscle: bodybuildingTargetWhere },
             include: { muscle: true },
             orderBy: { muscle: { sortOrder: "asc" } },
           },
@@ -266,7 +277,7 @@ async function buildProgrammingContext(userId: string) {
         },
       }),
       prisma.aiProgrammingDecision.findMany({
-        where: { userId, status: "SELECTED" },
+        where: { userId, status: "SELECTED", targetMuscleId: { notIn: [...hiddenMuscleIds] } },
         orderBy: { selectedAt: "desc" },
         take: DECISION_MEMORY_LIMIT,
         select: {
@@ -309,8 +320,9 @@ async function buildProgrammingContext(userId: string) {
         orderBy: { startDate: "desc" },
         take: HISTORICAL_MESOCYCLES,
         include: {
-          musclePriorities: { include: { muscle: true } },
+          musclePriorities: { where: { muscle: bodybuildingTargetWhere }, include: { muscle: true } },
           volumeTargets: {
+            where: { muscle: bodybuildingTargetWhere },
             include: { muscle: true },
             orderBy: { muscle: { sortOrder: "asc" } },
           },
@@ -326,11 +338,12 @@ async function buildProgrammingContext(userId: string) {
   }
 
   const candidatePatternsByMuscle = buildCandidatePatterns(exerciseCatalog.filter((exercise) => exercise.coachingProfiles[0]?.preference !== "AVOID" && !designExcludedExerciseIds(mesocycle.approvedDesign).includes(exercise.id)));
+  for (const id of hiddenMuscleIds) candidatePatternsByMuscle.delete(id);
   const completedHistory = historicalMesocycles.filter((block) => block.actualEndDate || block.startDate.getTime() + block.lengthWeeks * 7 * DAY_MS <= Date.now());
   const historicalMesocycleIds = completedHistory.map((item) => item.id);
   const earliestHistoricalStart = completedHistory.at(-1)?.startDate ?? mesocycle.startDate;
 
-  const [historicalSessions, historicalMetrics, rawHistory, currentMetrics, prescription] = await Promise.all([
+  const [historicalSessions, historicalMetrics, coachingHistory, currentMetrics, prescription] = await Promise.all([
     historicalMesocycleIds.length === 0
       ? Promise.resolve([])
       : prisma.workoutSession.findMany({
@@ -398,6 +411,13 @@ async function buildProgrammingContext(userId: string) {
     buildProgramPrescription(programId, userId, { mesocycleId, includeWeeklyPlan: false }),
   ]);
   if (!prescription) throw new Error("The current prescription could not be loaded.");
+  // Filter the review's copy of the links, preserving the logged exercise and symptom evidence.
+  const rawHistory = coachingHistory.map((row) => ({
+    ...row,
+    exercise: { ...row.exercise,
+      primaryMuscles: row.exercise.primaryMuscles.filter(visibleMuscleLink),
+      secondaryMuscles: row.exercise.secondaryMuscles.filter(visibleMuscleLink) },
+  }));
   const declaredEnergyPhase = await getEnergyPhaseContext(userId);
   const energyPhaseTimeline = await getEnergyPhaseTimeline(userId);
   const globalRecovery = summarizeGlobalRecovery(currentMetrics.map((row) => ({ ...row, sleepDuration: finiteNumber(row.sleepDuration) })));
@@ -426,8 +446,8 @@ async function buildProgrammingContext(userId: string) {
 
   const approvedWeek = await getApprovedWeekDoseContext(userId, programId, mesocycleId,
     exerciseCatalog.map((row) => ({ id: row.id, movementGroupId: row.movementGroupId,
-      primaryMuscleIds: row.primaryMuscles.map((link) => link.muscleId),
-      secondaryMuscles: row.secondaryMuscles.map((link) => ({ muscleId: link.muscleId, fraction: Number(link.contributionEstimate ?? 0) })) })),
+      primaryMuscleIds: row.primaryMuscles.filter(visibleMuscleLink).map((link) => link.muscleId),
+      secondaryMuscles: row.secondaryMuscles.filter(visibleMuscleLink).map((link) => ({ muscleId: link.muscleId, fraction: Number(link.contributionEstimate ?? 0) })) })),
     Object.fromEntries(prescription.setTypes.map((row) => [row.id, Number(row.multiplier)])));
 
   const templatePrimaryDose: Record<string, number> = {}, templateSecondaryDose: Record<string, number> = {};
@@ -602,7 +622,14 @@ async function buildProgrammingContext(userId: string) {
       volumeWindowDays: dashboard.windowDays,
       currentMuscleVolumes,
       currentMovementVolumes,
-      approvedWeek,
+      approvedWeek: approvedWeek && {
+        ...approvedWeek,
+        completed: { ...approvedWeek.completed, muscleDose: visibleDose(approvedWeek.completed.muscleDose) },
+        notCompleted: { ...approvedWeek.notCompleted,
+          muscleDose: visibleDose(approvedWeek.notCompleted.muscleDose),
+          primaryMuscleDose: visibleDose(approvedWeek.notCompleted.primaryMuscleDose),
+          secondaryMuscleDose: visibleDose(approvedWeek.notCompleted.secondaryMuscleDose) },
+      },
       adaptiveFinishHistory: recentSessions.flatMap(session => {
         const marker = readAdaptiveFinish(session.prescriptionSummary);
         return marker?.done ? [{ date: dateOnly(session.performedAt), kind: marker.kind, exerciseId: marker.exerciseId,
@@ -612,11 +639,11 @@ async function buildProgrammingContext(userId: string) {
       prescribedSlots: prescription.generated.items.filter((row) => !row.isMesocycleSuppressed).map((row) => ({
         exercise: row.exerciseName, template: row.templateName, movementPatternId: row.movementGroupId,
         setsPerOccurrence: row.adjustedPlannedSets, occurrencesPerWindow: Number(row.expectedOccurrences),
-        primaryMuscleIds: row.primaryMuscles.map((link) => link.muscleId),
+        primaryMuscleIds: row.primaryMuscles.filter(visibleMuscleLink).map((link) => link.muscleId),
         minimumSets: row.minSets, maximumSets: row.maxSets, autoAdjustable: row.autoAdjustable,
         movementTypeHint: t3ExerciseType(row.movementGroupName, row.slotRole) ?? "UNKNOWN",
         movementTypeHintSource: "MOVEMENT_NAME_OR_SLOT_ROLE_NOT_MECHANICS",
-        secondaryMuscleEstimates: row.secondaryMuscles.map((link) => ({ muscleId: link.muscleId, estimatedFraction: link.contributionEstimate == null ? null : Number(link.contributionEstimate) })),
+        secondaryMuscleEstimates: row.secondaryMuscles.filter(visibleMuscleLink).map((link) => ({ muscleId: link.muscleId, estimatedFraction: link.contributionEstimate == null ? null : Number(link.contributionEstimate) })),
       })),
       movementPatternPrimaryMuscleCoverage: [...candidatePatternsByMuscle.entries()].map(([muscleId, patterns]) => ({
         muscleId,
@@ -629,13 +656,17 @@ async function buildProgrammingContext(userId: string) {
           exampleExercises: pattern.exampleExercises,
         })),
       })),
-      exerciseCoachingProfiles: exerciseCatalog.filter((exercise) => exercise.coachingProfiles.length > 0).map((exercise) => ({
-        exerciseId: exercise.id, exerciseName: exercise.name, movementPatternId: exercise.movementGroupId,
-        exerciseMechanics: summarizeExerciseMechanics(exercise.coachingProfiles[0].mechanicsProfile, mechanicsBasis(exercise, exercise.coachingProfiles[0].executionSetup ?? null)),
-        preference: exercise.coachingProfiles[0].preference,
-        intensifierPreference: exercise.coachingProfiles[0].intensifierPreference,
-        notes: exercise.coachingProfiles[0].notes,
-      })),
+      exerciseCoachingProfiles: exerciseCatalog.filter((exercise) => exercise.coachingProfiles.length > 0).map((exercise) => {
+        const mechanics = summarizeExerciseMechanics(exercise.coachingProfiles[0].mechanicsProfile, mechanicsBasis(exercise, exercise.coachingProfiles[0].executionSetup ?? null));
+        return {
+          exerciseId: exercise.id, exerciseName: exercise.name, movementPatternId: exercise.movementGroupId,
+          exerciseMechanics: mechanics?.status === "ACCEPTED" ? { ...mechanics,
+            targets: mechanics.targets.filter((row) => !row.muscleId || !hiddenMuscleIds.has(row.muscleId)) } : mechanics,
+          preference: exercise.coachingProfiles[0].preference,
+          intensifierPreference: exercise.coachingProfiles[0].intensifierPreference,
+          notes: exercise.coachingProfiles[0].notes,
+        };
+      }),
       recoveryAndFatigue: dashboard.fatigueTrend,
       currentIntensifierUse: dashboard.intensifiers,
       bodyMetrics: dashboard.bodyMetrics,
@@ -654,14 +685,14 @@ async function buildProgrammingContext(userId: string) {
       recentAiEvidence,
       historicalDoseResponse,
       decisionMemory,
-      interventionFollowUps: followUps.map((row) => ({
+      interventionFollowUps: followUps.filter((row) => !hiddenMuscleIds.has(row.sourceDecision?.targetMuscleId ?? "")).map((row) => ({
         stage: row.stage, date: row.decidedAt?.toISOString() ?? null,
         targetMuscleId: row.sourceDecision?.targetMuscleId ?? null,
         observation: row.outcome,
       })),
       userRecordedTrialOutcomes: userOutcomes.flatMap(row => {
         const parsed = followUpSchema.safeParse(row.proposal && typeof row.proposal === "object" && !Array.isArray(row.proposal) ? row.proposal.followUp : null);
-        return parsed.success && parsed.data.mode === "TRIAL" ? [{ muscleId: row.sourceDecision?.targetMuscleId,
+        return !hiddenMuscleIds.has(row.sourceDecision?.targetMuscleId ?? "") && parsed.success && parsed.data.mode === "TRIAL" ? [{ muscleId: row.sourceDecision?.targetMuscleId,
           outcome: parsed.data.outcome, observation: parsed.data.outcomeNote }] : [];
       }),
       decisionMemoryGuidance:
@@ -693,7 +724,7 @@ ${PRIORITY_DOSE_POLICY}
 CURRENT TASK
 - Every assessment must include priorityReview.maintenanceBasis. For non-maintenance muscles use NOT_MAINTENANCE. For MAINTAIN use LOWER_DOSE_HISTORY only when lower-dose outcomes actually support preservation; PRESERVATION_CONCERN only for repeated evidence of losing the maintained result, not slowing growth; PRIORITY_OVERLAP for unavoidable dose from useful priority work; REDUCTION_TRIAL for a supported monitored efficiency test; otherwise UNREVIEWED_BASELINE. Cite the actual dated observations in evidence and distinguish primary work from incidental contribution in the rationale when material. Do not certify an inherited baseline as necessary maintenance.
 - A maintenance range increase or additional work claimed necessary for preservation requires PRESERVATION_CONCERN with non-LOW confidence and BELOW_EXPECTED_RESPONSE, meaning declining preservation rather than a growth plateau. The explicit pain-related opportunity below may instead propose an optional growth trial without changing the maintenance minimum. A supported reduction trial can have MODERATE confidence without proving an exact minimum. Keep the trial staged and approval-required; protect growth work sharing the same movements.
-- Assess EVERY configured muscle against its outcome priority: SPECIALIZE, GROW, MAINTAIN, or INDIRECT_ONLY.
+- Assess only the muscles listed in currentMuscleVolumes, one assessment each, against their configured outcome priorities. Incidental muscles mentioned in exercise or historical notes are not additional targets.
 - Upper, Mid, and Lower chest are separate coaching targets. Their exercise classification is an emphasis proxy, not exclusive anatomical recruitment or three independent recovery budgets. Chest (unclassified) is legacy or manually unassigned work; do not add it to a chest-region dose or infer that old total-chest targets prove a region-specific response.
 - Use intraMesocycleCircumferences (including OPTIONAL_CHECKIN observations) as supporting evidence of the current block response. Compare dated observations to the baseline when available, or clearly identify a first-observation reference when it is missing. Account for elapsed days, measurement noise, fat loss/gain, glycogen/water and measurement consistency. Flat circumference over a short interval is not failed stimulus; an isolated increase is not proof of growth. Cross-check execution, performance, recovery and completed dose before suggesting any volume change. Aggregate chest, shoulder, arm and thigh measurements cannot identify individual regional muscles or prove secondary-contribution fractions. Mention these observations only when they materially affect confidence or a recommendation.
 - adaptiveFinishHistory distinguishes moved work from actual add-on trials. Work moved and credited is a schedule change, not dose escalation. Use the actual logs once. Check subsequent comparable exposure performance and local tolerance before recommending any persistent increase; having extra time or logging one trial is not enough.
@@ -750,8 +781,8 @@ export async function generateProgrammingRecommendationsForUser(userId: string) 
   const currentDose = new Map(prescription.generated.volumeRows.map((row) => [row.muscleId, row.planned * 7 / prescription.generationInput.program.volumeWindowDays]));
   const approvedSources = previousApprovals.filter((row) => row.option?.action === "DECREASE_VOLUME" && row.sourceEvidence?.sourceMuscleIds.includes(row.muscleId) &&
     row.preview?.muscles.some((m) => m.muscleId === row.muscleId && m.after < m.before - .05 && (currentDose.get(m.muscleId) ?? Infinity) <= m.after + .1)).map((row) => row.muscleId);
-  context.painOpportunityEvidence.approvedSourceMuscleIds = approvedSources;
-  validation.painOpportunityEvidence!.approvedSourceMuscleIds = approvedSources;
+  context.painOpportunityEvidence.approvedSourceMuscleIds = approvedSources.filter((id) => validation.validMuscleIds.has(id));
+  validation.painOpportunityEvidence!.approvedSourceMuscleIds = context.painOpportunityEvidence.approvedSourceMuscleIds;
   const client = getOpenAIClient();
   const aiConfig = getCoachingModelConfig("T3_VOLUME");
   const model = aiConfig.request.model;
@@ -763,7 +794,7 @@ export async function generateProgrammingRecommendationsForUser(userId: string) 
       { role: "system", content: PROGRAMMING_SYSTEM_INSTRUCTIONS },
       {
         role: "user",
-        content: `Run the T3 priority-volume review. Return one assessment for every configured muscle and decision cards only for changes that genuinely need approval. Use prior selections as contextual preference evidence, but let current physiological evidence and later outcomes outrank preference.\n\n${JSON.stringify(context)}`,
+        content: `Run the T3 priority-volume review. Return one assessment for every muscle in currentMuscleVolumes and decision cards only for changes that genuinely need approval. Use prior selections as contextual preference evidence, but let current physiological evidence and later outcomes outrank preference.\n\n${JSON.stringify(context)}`,
       },
     ],
     text: {
@@ -972,7 +1003,7 @@ async function runT3VolumeEvaluationForUser(userId: string) {
       t3LastEvaluatedAt: true,
       t3EvaluationStatus: true,
       updatedAt: true,
-      _count: { select: { musclePriorities: true } },
+      _count: { select: { musclePriorities: { where: { muscle: bodybuildingTargetWhere } } } },
     },
   });
   const now = new Date();
@@ -1030,10 +1061,13 @@ export async function getCurrentProgrammingDecisionPreviews(mesocycleId: string,
   const records = await prisma.aiProgrammingDecision.findMany({ where: { userId, mesocycleId, generationId,
     decisionType: "T3_MUSCLE_VOLUME", status: { in: ["PENDING", "SELECTED"] } },
     select: { id: true, status: true, selectedOptionKey: true, options: true, targetMuscleId: true, context: true } });
-  if (!records.some(row => row.status === "PENDING") || !records.some(row => row.status === "SELECTED" && row.selectedOptionKey !== "KEEP_AS_IS")) return result;
+  if (!records.some(row => row.status === "SELECTED" && row.selectedOptionKey !== "KEEP_AS_IS")) return result;
   const block = await prisma.programMesocycle.findFirst({ where: { id: mesocycleId, userId, isArchived: false, actualEndDate: null },
-    select: { programId: true, t3Assessment: true, musclePriorities: { select: { muscleId: true, priority: true, coachTargetWeeklySets: true, rangeMinimumSets: true, rangeMaximumSets: true } } } });
+    select: { programId: true, t3Assessment: true, musclePriorities: { where: { muscle: bodybuildingTargetWhere }, select: { muscleId: true, priority: true, coachTargetWeeklySets: true, rangeMinimumSets: true, rangeMaximumSets: true } } } });
   if (!block) return result;
+  const eligible = new Set(block.musclePriorities.map(row => row.muscleId));
+  const pending = records.filter(row => row.status === "PENDING" && eligible.has(row.targetMuscleId));
+  if (!pending.length) return result;
   const prescription = await buildProgramPrescription(block.programId, userId, { mesocycleId, includeWeeklyPlan: false });
   if (!prescription) return result;
   const previous = await prisma.aiProgrammingDecision.findMany({ where: { userId, mesocycleId, status: "SELECTED",
@@ -1042,7 +1076,7 @@ export async function getCurrentProgrammingDecisionPreviews(mesocycleId: string,
   const review = ProgrammingRecommendationsSchema.pick({ assessments: true }).safeParse(block.t3Assessment);
   const targets = new Map(block.musclePriorities.map(row => [row.muscleId, { priority: row.priority,
     target: Number(row.coachTargetWeeklySets), minimum: Number(row.rangeMinimumSets), maximum: Number(row.rangeMaximumSets) }]));
-  for (const decision of records.filter(row => row.status === "PENDING")) {
+  for (const decision of pending) {
     const snapshot = decision.context && typeof decision.context === "object" && !Array.isArray(decision.context) ? decision.context : {};
     const assessment = T3MuscleAssessmentSchema.safeParse(snapshot.assessment);
     const options = StoredProgrammingOptionsSchema.safeParse(decision.options);
@@ -1113,11 +1147,16 @@ export async function selectProgrammingDecisionAction(formData: FormData) {
   const activeBlock = decision.mesocycleId && await prisma.programMesocycle.findFirst({
     where: { id: decision.mesocycleId, userId, isArchived: false, actualEndDate: null },
     select: { programId: true, startDate: true, lengthWeeks: true, updatedAt: true, t3Assessment: true,
-      musclePriorities: { select: { muscleId: true, priority: true, coachTargetWeeklySets: true, rangeMinimumSets: true, rangeMaximumSets: true } } },
+      musclePriorities: { where: { muscle: bodybuildingTargetWhere }, select: { muscleId: true, priority: true, coachTargetWeeklySets: true, rangeMinimumSets: true, rangeMaximumSets: true } } },
   });
   if (!activeProgram || !activeBlock || activeBlock.programId !== activeProgram.id ||
       activeBlock.startDate.getTime() + activeBlock.lengthWeeks * 7 * DAY_MS <= Date.now()) {
     throw new Error("This decision belongs to a block that is no longer current.");
+  }
+
+  const eligibleMuscleIds = new Set(activeBlock.musclePriorities.map(row => row.muscleId));
+  if (!eligibleMuscleIds.has(decision.targetMuscleId)) {
+    throw new Error("This muscle is no longer a target for volume coaching in the current block.");
   }
 
   const parsedOptions = StoredProgrammingOptionsSchema.safeParse(decision.options);
@@ -1198,6 +1237,9 @@ export async function selectProgrammingDecisionAction(formData: FormData) {
     }
     appliedPreview ??= previewT3Prescription(prescription.generationInput, decision.targetMuscleId, selectedOption, assessment.data.confidence, assessment.data.status, approvedPreview.data.slots);
     if (selectedOption.painOpportunity) {
+      if (selectedOption.painOpportunity.sourceMuscleIds.some(id => !eligibleMuscleIds.has(id))) {
+        throw new Error("This option depends on a muscle that is no longer a volume coaching target. Run a new review.");
+      }
       const [history, metrics] = await Promise.all([
         loadCoachingHistory(userId, null, new Date(Date.now() - 21 * DAY_MS)),
         prisma.metricLog.findMany({ where: { userId, isDraft: false, loggedAt: { gte: new Date(Date.now() - 14 * DAY_MS), lte: new Date() } },

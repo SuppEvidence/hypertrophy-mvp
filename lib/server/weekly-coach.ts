@@ -1,5 +1,6 @@
 "use server";
 
+import { isBodybuildingTarget } from "@/lib/muscles/bodybuilding-targets";
 import { readAdaptiveFinish } from "@/lib/coaching/adaptive-finish";
 import { summarizeWorkoutTiming, weeklyDoseBand } from "@/lib/coaching/weekly-adaptation";
 import { reconcileWeeklyDose } from "@/lib/coaching/weekly-dose-reconcile";
@@ -332,8 +333,10 @@ export async function generateWeeklyCoachAction(formData: FormData) {
       ...metrics.map((row) => row.loggedAt.getTime())));
     const candidateDoseAssessment = freshT3Assessment(prescription.activeMesocycle?.t3Assessment,
       prescription.activeMesocycle?.t3LastEvaluatedAt ?? null, latestEvidenceAt);
-    const priorDoseAssessment = candidateDoseAssessment && candidateDoseAssessment.assessments.length === prescription.activeMesocycle?.musclePriorities.length && candidateDoseAssessment.assessments.every((assessment) =>
-      prescription.activeMesocycle?.musclePriorities.some((row) => row.muscleId === assessment.muscleId && row.priority === assessment.priority))
+    const reviewPriorities = prescription.activeMesocycle?.musclePriorities.filter((row) => isBodybuildingTarget(row.muscle)) ?? [];
+    const reviewPriorityById = new Map(reviewPriorities.map((row) => [row.muscleId, row.priority]));
+    const priorDoseAssessment = candidateDoseAssessment && candidateDoseAssessment.assessments.length === reviewPriorityById.size &&
+      candidateDoseAssessment.assessments.every((assessment) => reviewPriorityById.get(assessment.muscleId) === assessment.priority)
       ? candidateDoseAssessment : null;
     const recent = rawRecent.map((session) => {
       const analysis = WorkoutAnalysisSchema.safeParse(session.aiAnalysis);
