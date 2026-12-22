@@ -1,12 +1,14 @@
 /** Date-only comparisons avoid treating the form's noon timestamp as a different day. */
 const DAY_MS = 86_400_000;
 const WINDOW_DAYS = 7;
-export const CIRCUMFERENCE_FIELDS = ["chest", "shoulders", "arms", "thighs", "glutes", "calves"] as const;
+export { CIRCUMFERENCE_FIELDS } from "./circumference-trends";
+import { CIRCUMFERENCE_FIELDS, maskExcludedCircumferences } from "./circumference-trends";
 
 type Checkin = {
   loggedAt: Date;
   logType: string;
   updatedAt?: Date;
+  checkinData?: unknown;
 } & Partial<Record<(typeof CIRCUMFERENCE_FIELDS)[number], unknown>>;
 
 function day(value: Date) {
@@ -38,7 +40,7 @@ export function selectMesocycleCheckins<T extends Checkin>(args: {
   priorEndDate?: Date | null;
   now: Date;
 }) {
-  const eligible = args.logs.filter((row) => day(row.loggedAt) <= day(args.now));
+  const eligible = args.logs.filter((row) => day(row.loggedAt) <= day(args.now)).map(maskExcludedCircumferences);
   const hasCircumference = (row: T) => CIRCUMFERENCE_FIELDS.some((field) => row[field] !== null && row[field] !== undefined);
   const explicitStart = closest(eligible.filter((row) => ["MESOCYCLE_START", "MESOCYCLE_CHECKIN"].includes(row.logType) && hasCircumference(row) && closeTo(row.loggedAt, args.startDate)), args.startDate);
   const carriedStart = args.priorEndDate && closeTo(args.priorEndDate, args.startDate)

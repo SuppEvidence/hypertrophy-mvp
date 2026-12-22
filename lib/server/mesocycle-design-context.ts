@@ -1,3 +1,4 @@
+import { maskExcludedCircumferences } from "@/lib/coaching/circumference-trends";
 import { LongitudinalDecisionSchema } from "@/lib/ai/mesocycle-recommendation-schema";
 import { isBodybuildingTarget } from "@/lib/muscles/bodybuilding-targets";
 import { getLocalRecoveryContext } from "./local-recovery";
@@ -112,7 +113,7 @@ export async function buildDesignEvidence(userId: string, compact = false) {
         loggedAt: true,
         bodyweight: true,
         waist: true,
-        chest: true,
+        checkinData: true, chest: true,
         shoulders: true,
         arms: true,
         thighs: true,
@@ -191,7 +192,7 @@ export async function buildDesignEvidence(userId: string, compact = false) {
       nutritionContext: await getNutritionTrainingContext(userId),
       energyPhase,
       energyTimeline,
-      metrics,
+      metrics: metrics.map(row => { const { checkinData, ...values } = maskExcludedCircumferences(row); void checkinData; return values; }),
       exerciseHistory,
       previousBlocks: blocks.map((b) => ({
         name: b.name,

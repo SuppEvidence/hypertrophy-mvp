@@ -1,3 +1,4 @@
+import { maskExcludedCircumferences } from "@/lib/coaching/circumference-trends";
 import { followUpSchema } from "@/lib/coaching/decision-follow-up";
 import { getActivityContext, getLocalRecoveryContext } from "./local-recovery";
 import { activityToday } from "@/lib/recovery/dates";
@@ -147,7 +148,7 @@ export async function buildNutritionEvidence(userId: string) {
           loggedAt: true,
           bodyweight: true,
           waist: true,
-          chest: true,
+          checkinData: true, chest: true,
           shoulders: true,
           arms: true,
           thighs: true,
@@ -217,7 +218,7 @@ export async function buildNutritionEvidence(userId: string) {
   const weekly = Array.from({ length: 8 }, (_, index) => {
     const end = new Date(now.getTime() - index * 7 * 86400000);
     const start = new Date(end.getTime() - 7 * 86400000);
-    const rows = metrics.filter((m) => m.loggedAt > start && m.loggedAt <= end);
+    const rows = metrics.filter((m) => m.loggedAt > start && m.loggedAt <= end).map(maskExcludedCircumferences);
     return {
       from: start.toISOString(),
       to: end.toISOString(),

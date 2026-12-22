@@ -1,3 +1,4 @@
+import { maskExcludedCircumferences } from "./circumference-trends";
 import { secondaryContributionFor } from "./secondary-contribution";
 import { selectMesocycleCheckins } from "./mesocycle-checkins";
 import { getStimulusContribution } from "@/lib/workouts/stimulus";
@@ -55,6 +56,7 @@ function closestMetric(
   metrics: Array<{
     loggedAt: Date;
     logType: string;
+    checkinData?: unknown;
     bodyweight: unknown;
     waist: unknown;
     chest: unknown;
@@ -123,6 +125,7 @@ export function summarizeHistoricalMesocycle(args: {
   metrics: Array<{
     loggedAt: Date;
     logType: string;
+    checkinData?: unknown;
     bodyweight: unknown;
     waist: unknown;
     chest: unknown;
@@ -133,7 +136,8 @@ export function summarizeHistoricalMesocycle(args: {
     calves: unknown;
   }>;
 }) {
-  const { mesocycle, sessions, metrics } = args;
+  const { mesocycle, sessions } = args;
+  const metrics = args.metrics.map(maskExcludedCircumferences);
   const totals = new Map<string, number>();
   const direct = new Map<string, number>();
   const directWeeks = new Map<string, Set<number>>();

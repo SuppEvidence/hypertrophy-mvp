@@ -393,7 +393,7 @@ async function buildProgrammingContext(userId: string) {
         logType: true,
         bodyweight: true,
         waist: true,
-        chest: true,
+        checkinData: true, chest: true,
         shoulders: true,
         arms: true,
         thighs: true,

@@ -1,5 +1,6 @@
 "use server";
 
+import { maskExcludedCircumferences } from "@/lib/coaching/circumference-trends";
 import { bodybuildingWorkloadWhere } from "@/lib/muscles/bodybuilding-targets";
 
 import { getUserExercisePrisma } from "@/lib/server/effective-exercise-data";
@@ -1012,10 +1013,11 @@ async function buildMesocycleReview(
   const metricNumber = (value: unknown) => (value === null || value === undefined ? null : toNumber(value));
   const startMetrics = metrics.filter((metric: any) => metric.loggedAt >= startDate && metric.loggedAt < startWindowEnd);
   const endMetrics = metrics.filter((metric: any) => metric.loggedAt >= endWindowStart && metric.loggedAt < endExclusive);
-  const startBoundaryMetrics = checkins.start ? [checkins.start] : metrics.filter(
+  const reviewedMetrics = metrics.map(maskExcludedCircumferences);
+  const startBoundaryMetrics = checkins.start ? [checkins.start] : reviewedMetrics.filter(
     (metric: any) => metric.loggedAt >= circumferenceWindowStart && metric.loggedAt < addDays(startDate, 8),
   );
-  const endBoundaryMetrics = checkins.end ? [checkins.end] : metrics.filter(
+  const endBoundaryMetrics = checkins.end ? [checkins.end] : reviewedMetrics.filter(
     (metric: any) => metric.loggedAt >= addDays(endDate, -7) && metric.loggedAt < circumferenceWindowEnd,
   );
   const circumferenceFields = ["chest", "shoulders", "arms", "thighs", "glutes", "calves"] as const;

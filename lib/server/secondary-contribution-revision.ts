@@ -40,7 +40,7 @@ export async function reconsiderSecondaryContributionsAtT3(userId: string, mesoc
     prisma.metricLog.findMany({ where: { userId, isDraft: false, loggedAt: { gte: new Date(prior.startDate.getTime() - 7 * DAY_MS),
       lte: new Date(blockEnd(current).getTime() + 7 * DAY_MS) },
       logType: { in: ["MESOCYCLE_START", "MESOCYCLE_END", "MESOCYCLE_CHECKIN"] } },
-      select: { loggedAt: true, updatedAt: true, logType: true, chest: true, shoulders: true, arms: true, thighs: true, glutes: true, calves: true } }),
+      select: { loggedAt: true, updatedAt: true, logType: true, checkinData: true, chest: true, shoulders: true, arms: true, thighs: true, glutes: true, calves: true } }),
     prisma.workoutSession.findMany({ where: { userId, programId: current.programId, status: "COMPLETED", mesocycleId: { in: blocks.map((row) => row.id) } },
       select: { mesocycleId: true, exercises: { select: { exerciseId: true,
         exercise: { select: { primaryMuscles: { select: { muscleId: true } }, secondaryMuscles: { select: { muscleId: true } } } },

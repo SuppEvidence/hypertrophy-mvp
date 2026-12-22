@@ -1,4 +1,5 @@
 import "server-only";
+import { maskExcludedCircumferences } from "@/lib/coaching/circumference-trends";
 import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db/prisma";
@@ -19,9 +20,10 @@ export function physiqueSignature(row: { id: string; takenOn: Date; notes: strin
 }
 export function physiqueMetricSnapshot(metric: PhysiqueRecord["metricLog"]) {
   if (!metric || metric.isDraft) return null;
+  const reviewed = maskExcludedCircumferences(metric);
   const keys = ["bodyweight", "waist", "chest", "shoulders", "arms", "thighs", "glutes", "calves"] as const;
   return { metricLogId: metric.id, loggedOn: metric.loggedAt.toISOString().slice(0,10),
-    ...Object.fromEntries(keys.map(k => [k, metric[k] == null ? null : Number(metric[k])])) };
+    ...Object.fromEntries(keys.map(k => [k, reviewed[k] == null ? null : Number(reviewed[k])])) };
 }
 export async function getPhysiqueEvidence(userId: string, at = new Date(), longitudinal = false) {
   // Read-only summaries. Never loads image bytes or starts AI work. No future-photo leakage.
@@ -49,5 +51,5 @@ export async function getPhysiqueEvidence(userId: string, at = new Date(), longi
       limitations: a.result.limitations });
     if (accepted.length === (longitudinal ? 8 : 4)) break;
   }
-  return { assessments: accepted.sort((a,b) => b.takenOn.localeCompare(a.takenOn)), interpretation: "Dated visual context linked to explicit measurements. Historical findings do not establish present condition or causal muscle growth. No accepted visual evidence means unknown." };
+  return { assessments: accepted.sort((a,b) => b.takenOn.localeCompare(a.takenOn)), interpretation: "Dated visual context linked to explicit measurements. Use the current reviewed numeric readings; previously written visual notes may predate a measurement review. Historical findings do not establish present condition or causal muscle growth. No accepted visual evidence means unknown." };
 }

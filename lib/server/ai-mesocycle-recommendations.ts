@@ -70,7 +70,7 @@ async function checkinsForMesocycle(userId: string, row: { programId: string; st
         lt: new Date(Math.min(checkinQueryEndExclusive(now).getTime(), endDate.getTime() + 8 * DAY_MS)),
       }, logType: { in: ["MESOCYCLE_START", "MESOCYCLE_END", "MESOCYCLE_CHECKIN"] } },
       orderBy: { loggedAt: "asc" },
-      select: { loggedAt: true, updatedAt: true, logType: true, chest: true, shoulders: true, arms: true, thighs: true, glutes: true, calves: true,
+      select: { loggedAt: true, updatedAt: true, logType: true, checkinData: true, chest: true, shoulders: true, arms: true, thighs: true, glutes: true, calves: true,
         bodyweight: true, waist: true },
     }),
   ]);
@@ -536,7 +536,7 @@ async function buildMesocycleContext(userId: string, requestedMesocycleId?: stri
       where: { userId, isDraft: false, loggedAt: { gte: new Date(earliest - 14 * DAY_MS), lt: checkinQueryEndExclusive(now) },
         logType: { in: ["MESOCYCLE_START", "MESOCYCLE_END", "MESOCYCLE_CHECKIN"] } },
       orderBy: { loggedAt: "asc" },
-      select: { loggedAt: true, logType: true, bodyweight: true, waist: true, chest: true, shoulders: true, arms: true, thighs: true, glutes: true, calves: true },
+      select: { loggedAt: true, logType: true, bodyweight: true, waist: true, checkinData: true, chest: true, shoulders: true, arms: true, thighs: true, glutes: true, calves: true },
     }) : Promise.resolve([]),
   ]);
   const focusIds = new Set(mesocycle.musclePriorities.filter(row => row.priority === "SPECIALIZE" || row.priority === "GROW").map(row => row.muscleId));

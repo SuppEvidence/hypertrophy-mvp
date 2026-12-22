@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { CircumferenceTrends } from "@/components/metrics/CircumferenceTrends";
+import { getCircumferenceTrends } from "@/lib/server/circumference-trends";
 import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { requireUserId } from "@/lib/auth/user";
@@ -36,7 +38,7 @@ function QuickLink({
 
 export default async function ProgressPage() {
   const userId = await requireUserId();
-  const dashboard = await getDashboardData(userId);
+  const [dashboard, circumferences] = await Promise.all([getDashboardData(userId), getCircumferenceTrends()]);
 
   return (
     <div className="space-y-5">
@@ -63,6 +65,8 @@ export default async function ProgressPage() {
           description="Workout interpretation and programming recommendations."
         />
       </div>
+
+      <CircumferenceTrends data={circumferences} />
 
       {!dashboard.activeProgram ? (
         <Card>
