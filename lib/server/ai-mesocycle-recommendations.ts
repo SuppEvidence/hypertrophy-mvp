@@ -1,5 +1,6 @@
 "use server";
 
+import { compactComparableExposures } from "@/lib/coaching/exposure-tolerance";
 import { getReviewedTrialMemory } from "./trial-outcomes";
 import { summarizeHistoricalMesocycle } from "@/lib/coaching/historical-mesocycle";
 import { LONGITUDINAL_EVIDENCE_POLICY } from "@/lib/coaching/longitudinal-evidence";
@@ -401,11 +402,12 @@ async function buildMesocycleContext(userId: string, requestedMesocycleId?: stri
         id: true,
         name: true,
         performedAt: true,
+        templateId: true,
         aiAnalysis: true,
         exercises: {
           orderBy: { sortOrder: "asc" },
           select: {
-            id: true,
+            id: true, exerciseId: true, sortOrder: true, muscleSnapshot: true, exerciseChoiceIntent: true,
             painFlag: true,
             painLocation: true,
             painSide: true,
@@ -428,7 +430,7 @@ async function buildMesocycleContext(userId: string, requestedMesocycleId?: stri
               where: { isCompleted: true },
               orderBy: { setNumber: "asc" },
               select: {
-                setNumber: true,
+                setNumber: true, setTypeId: true, startedAt: true, endedAt: true,
                 weight: true, reps: true, rir: true, painFlag: true,
                 isCompleted: true,
                 intensifierDetails: true,
@@ -678,6 +680,9 @@ async function buildMesocycleContext(userId: string, requestedMesocycleId?: stri
     })),
     symptomEvidence: symptomSummary,
     executionEvidence: executionSummary,
+    comparableExposures: compactComparableExposures(sessions.flatMap(session => session.exercises.map(row => ({
+      ...row, session: { performedAt: session.performedAt, templateId: session.templateId, exercises: session.exercises },
+    }))), energyPhaseTimeline),
     bodyMetrics: {
       start: metricSnapshot(startMetric),
       latest: metricSnapshot(endMetric),

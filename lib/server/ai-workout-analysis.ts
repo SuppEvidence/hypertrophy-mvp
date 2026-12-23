@@ -19,6 +19,7 @@ import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { getOpenAIClient } from "@/lib/ai/openai";
+import { exposureSessionItems } from "@/lib/coaching/comparable-exposure";
 import { summarizeExposureTolerance } from "@/lib/coaching/exposure-tolerance";
 import { getEnergyPhaseContext, getEnergyPhaseTimeline } from "@/lib/server/energy-phases";
 import { isEdtSetType } from "@/lib/coaching/set-type-classification";
@@ -428,7 +429,7 @@ async function buildWorkoutContext(sessionId: string, userId: string) {
           orderBy: { session: { performedAt: "desc" } },
           take: MAX_BATCH_HISTORY_EXPOSURES,
           include: {
-            session: { select: { performedAt: true } },
+            session: { select: { performedAt: true, templateId: true, exercises: exposureSessionItems } },
             exercise: {
               include: {
                 movementGroup: true,
@@ -628,7 +629,7 @@ async function buildWorkoutContext(sessionId: string, userId: string) {
     declaredEnergyPhase: energyPhase,
     energyPhaseTimeline,
     exposureTolerance: summarizeExposureTolerance([...historicalExposures, ...session.exercises.map((row) => ({
-      ...row, session: { performedAt: session.performedAt },
+      ...row, session: { performedAt: session.performedAt, templateId: session.templateId, exercises: session.exercises },
     }))], energyPhaseTimeline),
     recentRecovery: recentRecovery.map((entry) => ({
       loggedAt: entry.loggedAt.toISOString(),

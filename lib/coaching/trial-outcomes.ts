@@ -1,3 +1,4 @@
+import { compareExposureConditions } from "./comparable-exposure";
 import { z } from "zod";
 
 export const trialObservation = z.enum(["HELPED", "NO_CLEAR_CHANGE", "WORSE", "NOT_IMPLEMENTED", "TOO_EARLY"]);
@@ -10,24 +11,20 @@ export const volumeTrialEvidenceSchema = z.object({
   planned: z.object({ before: z.number(), after: z.number() }).nullable(),
   before: z.object({ days: z.number(), weeklyDose: z.number().nullable(), exposures: z.number(), symptomExposures: z.number() }),
   after: z.object({ days: z.number(), weeklyDose: z.number().nullable(), exposures: z.number(), symptomExposures: z.number() }),
-  comparisons: z.array(z.object({ exercise: z.string(), before: z.string(), after: z.string(), matched: z.number(), higher: z.number(), lower: z.number(), mixed: z.number(), sharedRestRecorded: z.boolean() })),
+  comparisons: z.array(z.object({ exercise: z.string(), before: z.string(), after: z.string(), matched: z.number(), limited: z.number().optional(), higher: z.number(), lower: z.number(), mixed: z.number(), sharedRestRecorded: z.boolean() })),
   cautions: z.array(z.string()),
 });
 
 export type TrialAnchor = {
-  exerciseId: string; exercise: string; position: number; templateId: string | null; context: string;
+  exerciseId: string; exercise: string; position: number; templateId: string | null; context: string | null;
   weight: number; reps: number; rir: number; setTypeId: string; precedingSets: number | null;
-  restSeconds: number | null; phase: string | null;
+  precedingPattern?: string | null; restSeconds: number | null; phase: string | null;
 };
 
 export function compareTrialAnchors(before: TrialAnchor[], after: TrialAnchor[]) {
   const used = new Set<number>();
   const pairs = after.flatMap(post => {
-    const index = before.findIndex((pre, i) => !used.has(i) && pre.exerciseId === post.exerciseId && pre.phase === post.phase &&
-      pre.context === post.context && pre.position === post.position && pre.templateId === post.templateId &&
-      pre.setTypeId === post.setTypeId && Math.abs(pre.rir - post.rir) <= 1 &&
-      pre.precedingSets !== null && post.precedingSets !== null && Math.abs(pre.precedingSets - post.precedingSets) <= 1 &&
-      (pre.restSeconds === null || post.restSeconds === null || Math.abs(pre.restSeconds - post.restSeconds) <= 45));
+    const index = before.findIndex((pre, i) => !used.has(i) && compareExposureConditions(pre, post).quality !== "CONFOUNDED");
     if (index < 0) return [];
     used.add(index);
     return [{ pre: before[index], post }];
@@ -43,7 +40,7 @@ export function compareTrialAnchors(before: TrialAnchor[], after: TrialAnchor[])
       (post.weight < pre.weight || post.reps < pre.reps);
     const mixed = !higher && !lower && (post.weight !== pre.weight || post.reps !== pre.reps || post.rir !== pre.rir);
     result.set(post.exerciseId, { exercise: post.exercise, before: display(pre), after: display(post),
-      matched: (prior?.matched ?? 0) + 1, higher: (prior?.higher ?? 0) + Number(higher),
+      matched: (prior?.matched ?? 0) + 1, limited: (prior?.limited ?? 0) + Number(compareExposureConditions(pre, post).quality === "LIMITED"), higher: (prior?.higher ?? 0) + Number(higher),
       lower: (prior?.lower ?? 0) + Number(lower), mixed: (prior?.mixed ?? 0) + Number(mixed), sharedRestRecorded: (prior?.sharedRestRecorded ?? true) && pre.restSeconds !== null && post.restSeconds !== null });
   }
   return [...result.values()];

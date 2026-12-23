@@ -1,3 +1,4 @@
+import { compactComparableExposures } from "@/lib/coaching/exposure-tolerance";
 import { getReviewedTrialMemory } from "./trial-outcomes";
 import { maskExcludedCircumferences } from "@/lib/coaching/circumference-trends";
 import { followUpSchema } from "@/lib/coaching/decision-follow-up";
@@ -264,7 +265,9 @@ export async function buildNutritionEvidence(userId: string) {
       phaseRecommendation: v.phaseRecommendation ?? null,
     };
   }
+  const timeline = await getEnergyPhaseTimeline(userId);
   return {
+    comparableExposures: compactComparableExposures(history, timeline, 6),
     activity: await getActivityContext(userId,activityToday(now)).then(context => ({ rollingSevenDays: context.rollingSevenDays, completedDays: context.completedDays, interpretation: context.interpretation })),
     localRecovery: await getLocalRecoveryContext(userId,now),
     asOf: now.toISOString(),
@@ -274,7 +277,7 @@ export async function buildNutritionEvidence(userId: string) {
     limits:
       "Up to 240 metric rows and 500 exercise exposures, 35 exercises, 12 nutrition events, 3 blocks. Weekly means use latest non-null entry per day. Weight kg; circumferences mm. Performance is a noisy within-exercise indicator, not proof of hypertrophy. No raw photos/sets or complete diet history.",
     phase: interpretEnergyPhase(phases, now),
-    timeline: await getEnergyPhaseTimeline(userId),
+    timeline,
     scheduledPhases: phases
       .filter((p) => p.startDate > now)
       .map((p) => ({ phase: p.phase, startDate: p.startDate })),

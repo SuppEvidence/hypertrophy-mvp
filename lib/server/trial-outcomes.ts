@@ -9,6 +9,7 @@ import { secondaryContributionFor } from "@/lib/coaching/secondary-contribution"
 import { helsinkiDate } from "@/lib/coaching/weekly-coach-calendar";
 import { parseWeeklyCoachPlan, weeklyOccurrenceFromSummary } from "@/lib/coaching/weekly-coach-runtime";
 import { readAdaptiveFinish } from "@/lib/coaching/adaptive-finish";
+import { loggedSetup, recordedExposureContext } from "@/lib/coaching/comparable-exposure";
 import { isEdtSetType } from "@/lib/coaching/set-type-classification";
 
 const DAY = 86_400_000;
@@ -27,7 +28,7 @@ export async function buildVolumeTrialEvidence(userId: string, input: {
       where: { userId, programId, status: "COMPLETED", performedAt: { gte: baseline, lte: end } },
       orderBy: { performedAt: "asc" },
       select: { performedAt: true, completedAt: true, mesocycleId: true, templateId: true,
-        exercises: { orderBy: { sortOrder: "asc" }, select: { exerciseId: true, exerciseChoiceIntent: true, painFlag: true, muscleSnapshot: true,
+        exercises: { orderBy: { sortOrder: "asc" }, select: { id: true, sortOrder: true, exerciseId: true, exerciseChoiceIntent: true, painFlag: true, muscleSnapshot: true,
           exercise: { select: { name: true, primaryMuscles: { select: { muscleId: true } }, secondaryMuscles: { select: { muscleId: true, contributionEstimate: true } } } },
           sets: { where: { isCompleted: true }, orderBy: { setNumber: "asc" }, select: {
             weight: true, reps: true, rir: true, painFlag: true, setTypeId: true, intensifierDetails: true, startedAt: true, endedAt: true,
@@ -55,7 +56,7 @@ export async function buildVolumeTrialEvidence(userId: string, input: {
       const date = helsinkiDate(session.performedAt);
       const phase = timeline.find(p => p.startDate <= date && (!p.endDateExclusive || p.endDateExclusive > date));
       const ordered = session.exercises;
-      for (const [position, row] of ordered.entries()) {
+      for (const row of ordered) {
         const primary = row.exercise.primaryMuscles.some(link => link.muscleId === muscleId);
         const factor = primary ? 1 : secondaryContributionFor(row.exercise.secondaryMuscles.find(link => link.muscleId === muscleId));
         const symptomatic = row.painFlag || row.sets.some(set => set.painFlag);
@@ -70,17 +71,11 @@ export async function buildVolumeTrialEvidence(userId: string, input: {
             object(set.intensifierDetails).executionCompromised || set.reps == null || set.reps < 1) continue;
         const weight = numeric(set.weight), rir = numeric(set.rir);
         if (weight === null || rir === null) continue;
-        const preceding = ordered.slice(0, position).flatMap(item => item.sets);
-        const byTime = ordered.flatMap(item => item.sets);
-        const firstTimestamp = set.startedAt ? +set.startedAt : null;
-        const timingComplete = firstTimestamp !== null && byTime.every(item => item === set || (item.endedAt !== null && item.startedAt !== null));
-        const earlier = timingComplete ? byTime.filter(item => item.endedAt && +item.endedAt <= firstTimestamp!) : preceding;
-        const lastEnded = Math.max(...earlier.flatMap(item => item.endedAt ? [+item.endedAt] : []));
-        const gap = firstTimestamp !== null ? (firstTimestamp - lastEnded) / 1000 : NaN;
-        anchors.push({ exerciseId: row.exerciseId, exercise: row.exercise.name, position, templateId: session.templateId,
-          context: typeof object(row.muscleSnapshot).basis === "string" ? String(object(row.muscleSnapshot).basis) : "unknown setup",
+        const conditions = recordedExposureContext(ordered, row.id, set);
+        if (conditions.position === null) continue;
+        anchors.push({ ...conditions, position: conditions.position, exerciseId: row.exerciseId, exercise: row.exercise.name,
+          templateId: session.templateId, context: loggedSetup(row.muscleSnapshot),
           weight, reps: set.reps, rir, setTypeId: set.setTypeId,
-          precedingSets: earlier.length, restSeconds: Number.isFinite(gap) && gap >= 0 && gap <= 1800 ? gap : null,
           phase: phase ? `${phase.phase}:${phase.startDate}` : null });
       }
     }

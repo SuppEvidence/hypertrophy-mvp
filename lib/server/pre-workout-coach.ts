@@ -211,6 +211,7 @@ async function buildContext(userId: string, input: z.infer<typeof PreWorkoutCoac
     sorenessJointIrritation: metric.sorenessJointIrritation,
   })), now);
   const localizedReadiness = summarizeMovementReadiness({
+    timeline: energyPhaseTimeline,
     movementGroups, history, globalRecoveryStatus: globalRecovery.status, now,
   });
   const recentAnalyses = analyzedSessions.flatMap((session) => {

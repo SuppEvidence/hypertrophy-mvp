@@ -3,10 +3,10 @@ import { canRestoreVolumeTrial, compareTrialAnchors, trialReviewSnapshotSchema, 
 
 const anchor: TrialAnchor = { exerciseId: "extension", exercise: "Leg extension", position: 2,
   templateId: "lower", context: "setup A", weight: 75, reps: 10, rir: 2, setTypeId: "regular",
-  precedingSets: 5, restSeconds: 115, phase: "GAIN:2026-10-01" };
+  precedingSets: 5, precedingPattern: "squat", restSeconds: 115, phase: "GAIN:2026-10-01" };
 const matched = compareTrialAnchors([anchor], [{ ...anchor, reps: 12 }, { ...anchor, reps: 13 }]);
-assert.deepEqual(matched, [{ exercise: "Leg extension", before: "75 × 10 @ 2 RIR", after: "75 × 12 @ 2 RIR", matched: 1, higher: 1, lower: 0, mixed: 0, sharedRestRecorded: true }]);
-for (const change of [{ position: 3 }, { context: "setup B" }, { phase: null }, { rir: 0 }, { restSeconds: 180 }, { precedingSets: 8 },
+assert.deepEqual(matched, [{ exercise: "Leg extension", before: "75 × 10 @ 2 RIR", after: "75 × 12 @ 2 RIR", matched: 1, limited: 0, higher: 1, lower: 0, mixed: 0, sharedRestRecorded: true }]);
+for (const change of [{ position: 3 }, { context: "setup B" }, { phase: "CUT:2026-10-10" }, { rir: 0 }, { restSeconds: 180 }, { precedingSets: 8 },
   { setTypeId: "cluster" }, { exerciseId: "squat" }]) assert.equal(compareTrialAnchors([anchor], [{ ...anchor, ...change }]).length, 0);
 assert.equal(compareTrialAnchors([anchor], [{ ...anchor, reps: 12, rir: 1 }])[0].mixed, 1);
 assert.equal(compareTrialAnchors([anchor], [{ ...anchor, restSeconds: null }])[0].sharedRestRecorded, false);

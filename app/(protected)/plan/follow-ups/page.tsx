@@ -19,7 +19,7 @@ async function evidenceFor(userId: string, row: Awaited<ReturnType<typeof listDe
     return [
       evidence.planned && `Prescribed: ${evidence.planned.before} → ${evidence.planned.after} effective sets/week.`,
       `Before: ${describe(evidence.before)}.`, `During trial: ${describe(evidence.after)}.`,
-      ...evidence.comparisons.map(item => `${item.exercise}: ${item.before} → ${item.after} on the latest matched comparison (${item.matched} matched ${item.matched === 1 ? "pair" : "pairs"}; ${item.higher} higher, ${item.lower} lower, ${item.mixed} mixed${item.sharedRestRecorded ? "" : "; rest timing incomplete"}).`),
+      ...evidence.comparisons.map(item => `${item.exercise}: ${item.before} → ${item.after} on the latest usable comparison (${item.matched} usable ${item.matched === 1 ? "pair" : "pairs"}${item.limited ? `, ${item.limited} with missing context` : ""}; ${item.higher} higher, ${item.lower} lower, ${item.mixed} mixed${item.sharedRestRecorded ? "" : "; rest timing incomplete"}).`),
       !evidence.comparisons.length && "No comparable performance pairs found. Different exercises, effort, order or setup can prevent a useful comparison.",
       ...evidence.cautions,
     ].filter(Boolean) as string[];

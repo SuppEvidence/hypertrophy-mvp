@@ -98,12 +98,15 @@ function painOpportunitySlotCounts(items: Array<{ templateId: string; exerciseId
   return counts;
 }
 
-function systemicPainOpportunityConcern(history: Awaited<ReturnType<typeof loadCoachingHistory>>, globalStatus: string) {
+function systemicPainOpportunityConcern(history: Awaited<ReturnType<typeof loadCoachingHistory>>, globalStatus: string,
+  timeline: Awaited<ReturnType<typeof getEnergyPhaseTimeline>>) {
   if (globalStatus !== "HIGH_FATIGUE") return false;
-  const byExercise = new Map<string, typeof history>();
-  for (const row of history) { const rows = byExercise.get(row.exerciseId) ?? []; rows.push(row); byExercise.set(row.exerciseId, rows); }
-  const down = new Set([...byExercise.values()].filter((rows) => summarizeExerciseHistory(rows.map(coachingExposure)).performanceDirection === "DOWN")
-    .map((rows) => rows[0].exercise.movementGroupId));
+  const recent = Date.now() - 14 * DAY_MS;
+  const down = new Set(summarizeExposureTolerance(history, timeline).exerciseResponses.filter(row => {
+    const matched = row.recentTransitions.filter(pair => pair.quality === "MATCHED" &&
+      pair.nextPhaseStart === row.summaryPhaseStart && Date.parse(pair.nextDate) >= recent);
+    return matched.length >= 2 && matched.slice(-2).every(pair => (pair.nextPerformanceChangePct ?? 0) < -2);
+  }).map(row => row.movementPatternId));
   return down.size >= 2;
 }
 
@@ -422,11 +425,12 @@ async function buildProgrammingContext(userId: string) {
   const declaredEnergyPhase = await getEnergyPhaseContext(userId);
   const energyPhaseTimeline = await getEnergyPhaseTimeline(userId);
   const globalRecovery = summarizeGlobalRecovery(currentMetrics.map((row) => ({ ...row, sleepDuration: finiteNumber(row.sleepDuration) })));
-  const painOpportunityEvidence = buildPainOpportunityEvidence(rawHistory, systemicPainOpportunityConcern(rawHistory, globalRecovery.status));
+  const painOpportunityEvidence = buildPainOpportunityEvidence(rawHistory, systemicPainOpportunityConcern(rawHistory, globalRecovery.status, energyPhaseTimeline));
   const bodyComposition = inferBodyCompositionTrend(currentMetrics.filter((row) => row.loggedAt.getTime() >= Date.now() - 42 * DAY_MS &&
     (!declaredEnergyPhase || row.loggedAt.toISOString().slice(0, 10) >= declaredEnergyPhase.startDate))
     .map((row) => ({ loggedAt: row.loggedAt, bodyweight: finiteNumber(row.bodyweight), waist: finiteNumber(row.waist) })));
   const localizedReadiness = summarizeMovementReadiness({
+    timeline: energyPhaseTimeline,
     movementGroups: [...new Map(prescription.generated.items.map((row) => [row.movementGroupId, { id: row.movementGroupId, name: row.movementGroupName }])).values()],
     history: rawHistory, globalRecoveryStatus: globalRecovery.status, now: new Date(),
   });
@@ -1232,14 +1236,15 @@ export async function selectProgrammingDecisionAction(formData: FormData) {
       if (selectedOption.painOpportunity.sourceMuscleIds.some(id => !eligibleMuscleIds.has(id))) {
         throw new Error("This option depends on a muscle that is no longer a volume coaching target. Run a new review.");
       }
-      const [history, metrics] = await Promise.all([
+      const [history, metrics, timeline] = await Promise.all([
         loadCoachingHistory(userId, null, new Date(Date.now() - 21 * DAY_MS)),
         prisma.metricLog.findMany({ where: { userId, isDraft: false, loggedAt: { gte: new Date(Date.now() - 14 * DAY_MS), lte: new Date() } },
           orderBy: { loggedAt: "desc" }, take: 5,
           select: { loggedAt: true, sleepDuration: true, sleepQuality: true, readiness: true, stress: true, manualFatigue: true, sorenessJointIrritation: true } }),
+        getEnergyPhaseTimeline(userId),
       ]);
       const recovery = summarizeGlobalRecovery(metrics.map((row) => ({ ...row, sleepDuration: finiteNumber(row.sleepDuration) })));
-      currentPainEvidence = buildPainOpportunityEvidence(history, systemicPainOpportunityConcern(history, recovery.status));
+      currentPainEvidence = buildPainOpportunityEvidence(history, systemicPainOpportunityConcern(history, recovery.status, timeline));
       assertPainOpportunity(selectedOption, decision.targetMuscleId!, assessment.data, currentPainEvidence);
       assertPainOpportunityPreview(selectedOption, appliedPreview, currentPainEvidence);
     }

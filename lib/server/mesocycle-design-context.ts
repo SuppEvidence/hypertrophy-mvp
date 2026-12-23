@@ -1,3 +1,4 @@
+import { compactComparableExposures } from "@/lib/coaching/exposure-tolerance";
 import { getReviewedTrialMemory } from "./trial-outcomes";
 import { maskExcludedCircumferences } from "@/lib/coaching/circumference-trends";
 import { LongitudinalDecisionSchema } from "@/lib/ai/mesocycle-recommendation-schema";
@@ -195,6 +196,7 @@ export async function buildDesignEvidence(userId: string, compact = false) {
       energyPhase,
       energyTimeline,
       metrics: metrics.map(row => { const { checkinData, ...values } = maskExcludedCircumferences(row); void checkinData; return values; }),
+      comparableExposures: compactComparableExposures(history, energyTimeline),
       exerciseHistory,
       previousBlocks: blocks.map((b) => ({
         name: b.name,
