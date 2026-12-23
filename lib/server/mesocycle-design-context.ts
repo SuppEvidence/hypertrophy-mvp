@@ -1,3 +1,4 @@
+import { getReviewedTrialMemory } from "./trial-outcomes";
 import { maskExcludedCircumferences } from "@/lib/coaching/circumference-trends";
 import { LongitudinalDecisionSchema } from "@/lib/ai/mesocycle-recommendation-schema";
 import { isBodybuildingTarget } from "@/lib/muscles/bodybuilding-targets";
@@ -178,6 +179,7 @@ export async function buildDesignEvidence(userId: string, compact = false) {
   });
   return JSON.parse(
     JSON.stringify({
+      reviewedTrials: await getReviewedTrialMemory(userId, { nutrition: true, weekly: true, maximum: 5 }),
       localRecovery: await getLocalRecoveryContext(userId),
       generatedAt: new Date().toISOString(),
       historyWindowDays: 120,

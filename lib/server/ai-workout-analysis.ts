@@ -1,5 +1,6 @@
 "use server";
 
+import { getReviewedTrialMemory } from "./trial-outcomes";
 import { getLocalRecoveryContext } from "./local-recovery";
 import { isOneOffAlternative } from "@/lib/workouts/one-off-alternative";
 
@@ -614,6 +615,7 @@ async function buildWorkoutContext(sessionId: string, userId: string) {
   });
 
   return {
+    reviewedTrials: await getReviewedTrialMemory(userId, { at: session.performedAt, exerciseIds: session.exercises.map(row => row.exerciseId), maximum: 2 }),
     localRecovery: await getLocalRecoveryContext(userId, session.completedAt ?? session.performedAt, true),
     approvedMesocycleDesign: approvedDesignContext(session.mesocycle?.approvedDesign),
     workout: {

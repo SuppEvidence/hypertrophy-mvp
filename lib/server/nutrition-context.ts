@@ -1,3 +1,4 @@
+import { getReviewedTrialMemory } from "./trial-outcomes";
 import { maskExcludedCircumferences } from "@/lib/coaching/circumference-trends";
 import { followUpSchema } from "@/lib/coaching/decision-follow-up";
 import { getActivityContext, getLocalRecoveryContext } from "./local-recovery";
@@ -268,6 +269,7 @@ export async function buildNutritionEvidence(userId: string) {
     localRecovery: await getLocalRecoveryContext(userId,now),
     asOf: now.toISOString(),
     windowDays: 56,
+    reviewedTrials: await getReviewedTrialMemory(userId, { nutrition: true, maximum: 3 }),
     settings,
     limits:
       "Up to 240 metric rows and 500 exercise exposures, 35 exercises, 12 nutrition events, 3 blocks. Weekly means use latest non-null entry per day. Weight kg; circumferences mm. Performance is a noisy within-exercise indicator, not proof of hypertrophy. No raw photos/sets or complete diet history.",

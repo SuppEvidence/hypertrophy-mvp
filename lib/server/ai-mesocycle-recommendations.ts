@@ -1,5 +1,6 @@
 "use server";
 
+import { getReviewedTrialMemory } from "./trial-outcomes";
 import { summarizeHistoricalMesocycle } from "@/lib/coaching/historical-mesocycle";
 import { LONGITUDINAL_EVIDENCE_POLICY } from "@/lib/coaching/longitudinal-evidence";
 import { getLocalRecoveryContext } from "./local-recovery";
@@ -385,9 +386,6 @@ async function buildMesocycleContext(userId: string, requestedMesocycleId?: stri
     programId: program.id, startDate: mesocycle.startDate,
     lengthWeeks: mesocycle.lengthWeeks, actualEndDate: mesocycle.actualEndDate,
   }, new Date());
-  if (!boundaryCheckins.ready) {
-    throw new Error("Save start and end mesocycle circumference check-ins with at least one matching measurement before the next-block review. The previous block's end check-in can provide the start baseline.");
-  }
 
   const plannedEnd = new Date(
     mesocycle.startDate.getTime() + mesocycle.lengthWeeks * 7 * DAY_MS - DAY_MS,
@@ -599,6 +597,7 @@ async function buildMesocycleContext(userId: string, requestedMesocycleId?: stri
     }
   }
   const context = {
+    reviewedTrials: await getReviewedTrialMemory(userId, { nutrition: true, weekly: true }),
     localRecovery: await getLocalRecoveryContext(userId),
     approvedMesocycleDesign: approvedDesignContext(mesocycle.approvedDesign),
     physiqueEvidence: await getPhysiqueEvidence(userId, boundaryCheckins.end?.loggedAt ?? effectiveNow, true),
@@ -684,8 +683,9 @@ async function buildMesocycleContext(userId: string, requestedMesocycleId?: stri
       latest: metricSnapshot(endMetric),
       startSource: boundaryCheckins.startSource,
       comparableCircumferences: boundaryCheckins.sharedFields,
+      evidenceMode: boundaryCheckins.ready ? "MATCHED_CIRCUMFERENCES_AVAILABLE" : "NO_MATCHED_CIRCUMFERENCES",
       caution:
-        "Circumference measures are noisy supporting evidence. Interpret with bodyweight, waist, training response, and measurement timing; do not infer precise muscle gain from a single change.",
+        "When no matched circumferences are available, complete the training review and report size change as unverified. Comparable photos may support a qualitative observation. Circumference measures are noisy supporting evidence. Interpret with bodyweight, waist, training response, and measurement timing; do not infer precise muscle gain from a single change.",
     },
     historicalBlocks: historicalBlocks.map(block => ({ ...block,
       declaredEnergyPhases: energyPhaseTimeline.filter(phase => phase.startDate <= block.endDate &&

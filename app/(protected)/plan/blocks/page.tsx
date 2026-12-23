@@ -73,7 +73,7 @@ export default async function MesocyclePlanningPage({
       })
     : null;
   const ready = Boolean(
-    review?.checkinStatus?.comparable && review.completedWorkoutsInBlock,
+    review?.checkinStatus && review.completedWorkoutsInBlock,
   );
 
   return (
@@ -206,9 +206,9 @@ export default async function MesocyclePlanningPage({
             ) : review ? (
               <p className="text-sm text-slate-400">
                 {ready
-                  ? "Check-ins and completed workouts are ready for review."
+                  ? review.checkinStatus?.comparable ? "Check-ins and completed workouts are ready for review." : "Training review is ready. Without matching tape readings, physique conclusions will be limited to other available evidence."
                   : review.checkinStatus
-                    ? "Save comparable start and end circumference check-ins near the block boundaries and complete at least one workout in the block."
+                    ? "Complete at least one workout in this block before running a review."
                     : "Review becomes available near the end of the block. You can schedule the next mesocycle at any time."}
               </p>
             ) : (

@@ -50,8 +50,8 @@ export async function generateAdvisorMesocycleRecommendationAction(formData: For
   try {
     const userId = await requireUserId();
     const current = await getCurrentMesocycleRecommendationForUser(userId);
-    if (!current?.checkinStatus?.comparable) {
-      throw new Error("Save comparable start and end circumference check-ins near the block boundaries first.");
+    if (!current?.checkinStatus) {
+      throw new Error("Review becomes available near the end of the block.");
     }
     if (!current.completedWorkoutsInBlock) {
       throw new Error("No completed workouts were found within this block's dates for the active program.");

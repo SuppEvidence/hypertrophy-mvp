@@ -1,3 +1,4 @@
+import { getReviewedTrialMemory } from "./trial-outcomes";
 import { getLocalRecoveryContext } from "./local-recovery";
 import { getNutritionTrainingContext } from "./nutrition-context";
 
@@ -262,6 +263,7 @@ async function buildContext(userId: string, input: z.infer<typeof PreWorkoutCoac
   return {
     localRecovery: await getLocalRecoveryContext(userId),
     physiqueEvidence: await getPhysiqueEvidence(userId),
+    reviewedTrials: await getReviewedTrialMemory(userId, { programId: input.programId, exerciseIds: candidates.map(row => row.defaultExerciseId), maximum: 2 }),
     now, input, prescription, templates, requestedTemplate, items, candidates, itemBySlot, candidateBySlot,
     nutritionContext: await getNutritionTrainingContext(userId, now),
     catalog, exerciseById, history, recentAnalyses, bodyComposition, energyPhase, energyPhaseTimeline, globalRecovery, localizedReadiness, interventions, previousSameTemplate, rememberedChoices, coachedWeek,
@@ -360,6 +362,7 @@ function modelContext(context: Awaited<ReturnType<typeof buildContext>>) {
     localRecovery: context.localRecovery,
     globalRecovery: context.globalRecovery,
     localizedReadiness: context.localizedReadiness,
+    reviewedTrials: context.reviewedTrials,
     exposureTolerance: summarizeExposureTolerance(context.history, context.energyPhaseTimeline),
     recentWorkoutAnalyses: context.recentAnalyses.slice(0, 4),
     priorCoachingChoices: context.interventions.slice(0, 4).map((row) => ({

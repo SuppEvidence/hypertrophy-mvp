@@ -1,9 +1,10 @@
 "use server";
 
 import { bodybuildingTargetWhere, nonBodybuildingTargetSlugs } from "@/lib/muscles/bodybuilding-targets";
+import { getReviewedTrialMemory } from "./trial-outcomes";
 import { readAdaptiveFinish } from "@/lib/coaching/adaptive-finish";
 
-import { createFollowUp, followUpFromForm, volumeFollowUpExpectation, followUpSchema } from "@/lib/coaching/decision-follow-up";
+import { createFollowUp, followUpFromForm, volumeFollowUpExpectation } from "@/lib/coaching/decision-follow-up";
 import { helsinkiDate as followUpToday } from "@/lib/coaching/weekly-coach-calendar";
 import { getLocalRecoveryContext } from "./local-recovery";
 
@@ -577,11 +578,6 @@ async function buildProgrammingContext(userId: string) {
     select: { stage: true, decidedAt: true, outcome: true, sourceDecision: { select: { targetMuscleId: true } } },
   });
 
-  const userOutcomes = await prisma.coachingIntervention.findMany({
-    where: { userId, programId, stage: "T3_VOLUME", OR: ["KEEP", "ADJUST", "REVERT"].map(outcome => ({ proposal: { path: ["followUp", "outcome"], equals: outcome } })) },
-    orderBy: { updatedAt: "desc" }, take: 8,
-    select: { proposal: true, sourceDecision: { select: { targetMuscleId: true } } },
-  });
 
   const targetByMuscle = new Map(
     currentMuscleVolumes.map((row) => [
@@ -685,16 +681,12 @@ async function buildProgrammingContext(userId: string) {
       recentAiEvidence,
       historicalDoseResponse,
       decisionMemory,
+      reviewedTrials: await getReviewedTrialMemory(userId, { programId, nutrition: true }),
       interventionFollowUps: followUps.filter((row) => !hiddenMuscleIds.has(row.sourceDecision?.targetMuscleId ?? "")).map((row) => ({
         stage: row.stage, date: row.decidedAt?.toISOString() ?? null,
         targetMuscleId: row.sourceDecision?.targetMuscleId ?? null,
         observation: row.outcome,
       })),
-      userRecordedTrialOutcomes: userOutcomes.flatMap(row => {
-        const parsed = followUpSchema.safeParse(row.proposal && typeof row.proposal === "object" && !Array.isArray(row.proposal) ? row.proposal.followUp : null);
-        return !hiddenMuscleIds.has(row.sourceDecision?.targetMuscleId ?? "") && parsed.success && parsed.data.mode === "TRIAL" ? [{ muscleId: row.sourceDecision?.targetMuscleId,
-          outcome: parsed.data.outcome, observation: parsed.data.outcomeNote }] : [];
-      }),
       decisionMemoryGuidance:
         "Past selections are contextual and do not establish lasting preferences. Treat user-recorded outcomes as self-reports, not proof of causation. Follow-ups record completed dose, symptoms or target attainment, NOT a causal hypertrophy benefit. Compare later raw exercise evidence and Metrics with selection dates cautiously.",
     },
@@ -1301,16 +1293,7 @@ export async function selectProgrammingDecisionAction(formData: FormData) {
         volumeFollowUpExpectation(selectedOption?.expectedBenefit),
       evidence: ["Performance", "Local symptoms", "Completed training"],
     }) : null;
-    await tx.coachingIntervention.create({ data: {
-      userId, programId: activeBlock.programId, mesocycleId: decision.mesocycleId,
-      sourceDecisionId: decision.id, stage: "T3_VOLUME",
-      status: selectedOption || coveredOption ? "ACCEPTED" : "DECLINED", decidedAt: selectedAt,
-      proposal: { followUp, selectedOptionKey: selectionKey, selectedOption: selectedOption ?? coveredOption ?? null, coveredDose,
-        appliedPreview: appliedPreview ?? null } as unknown as Prisma.InputJsonValue,
-      baseline: { muscle: snapshot.muscle ?? null, assessment: assessment.success ? assessment.data : null,
-        bodyCompositionContext: snapshot.bodyCompositionContext ?? null } as unknown as Prisma.InputJsonValue,
-    } });
-
+    let trialRestore: unknown = null;
     if (selectedOption) {
       const priority = await tx.mesocycleMusclePriority.findUnique({
         where: {
@@ -1331,6 +1314,12 @@ export async function selectProgrammingDecisionAction(formData: FormData) {
         confidence: assessment.success ? assessment.data.confidence : "LOW",
         status: assessment.success ? assessment.data.status : "INSUFFICIENT_EVIDENCE",
       });
+      if (appliedPreview?.structureOverrides && prescription?.activeMesocycle) {
+        const previous = new Map(prescription.activeMesocycle.movementVolumeTargets.map(row => [row.movementGroupId, Number(row.targetSets)]));
+        trialRestore = { beforeTarget: Number(priority.coachTargetWeeklySets), afterTarget: nextTarget, priority: priority.priority,
+          beforeStructure: prescription.activeMesocycle.structureOverrides ?? null, afterStructure: appliedPreview.structureOverrides,
+          movements: appliedPreview.movementTargets.map(row => ({ id: row.movementGroupId, before: previous.get(row.movementGroupId) ?? null, after: row.targetSets })) };
+      }
       await tx.mesocycleMusclePriority.update({
         where: { id: priority.id },
         data: {
@@ -1358,6 +1347,16 @@ export async function selectProgrammingDecisionAction(formData: FormData) {
         });
       }
     }
+
+    await tx.coachingIntervention.create({ data: {
+      userId, programId: activeBlock.programId, mesocycleId: decision.mesocycleId,
+      sourceDecisionId: decision.id, stage: "T3_VOLUME",
+      status: selectedOption || coveredOption ? "ACCEPTED" : "DECLINED", decidedAt: selectedAt,
+      proposal: { followUp, selectedOptionKey: selectionKey, selectedOption: selectedOption ?? coveredOption ?? null, coveredDose,
+        appliedPreview: appliedPreview ?? null, trialRestore } as unknown as Prisma.InputJsonValue,
+      baseline: { muscle: snapshot.muscle ?? null, assessment: assessment.success ? assessment.data : null,
+        bodyCompositionContext: snapshot.bodyCompositionContext ?? null } as unknown as Prisma.InputJsonValue,
+    } });
 
     if (coveredDose !== null) {
       await tx.mesocycleMusclePriority.update({ where: { mesocycleId_muscleId: { mesocycleId: decision.mesocycleId!, muscleId: decision.targetMuscleId } },
