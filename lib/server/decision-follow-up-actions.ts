@@ -8,6 +8,7 @@ import { requireUserId } from "@/lib/auth/user";
 import { prisma } from "@/lib/db/prisma";
 import { dateAfter, followUpSchema } from "@/lib/coaching/decision-follow-up";
 import { helsinkiDate } from "@/lib/coaching/weekly-coach-calendar";
+import { baselineSchema, restoreNutritionPortion } from "@/lib/nutrition/schema";
 import { buildVolumeTrialEvidence } from "./trial-outcomes";
 import { trialObservation } from "@/lib/coaching/trial-outcomes";
 import { restoreVolumeTrial, VolumeTrialRestoreUnavailable } from "./volume-trial-restore";
@@ -17,7 +18,7 @@ export async function recordDecisionOutcome(data: FormData) {
   const userId = await requireUserId();
   const id = z.uuid().parse(data.get("id"));
   const source = z.enum(["VOLUME", "NUTRITION"]).parse(data.get("source"));
-  const action = z.enum(["KEEP", "ADJUST", "REVERT", "EXTEND", "RESCHEDULE", "APPLY_REVERT"]).parse(data.get("action"));
+  const action = z.enum(["KEEP", "ADJUST", "REVERT", "EXTEND", "RESCHEDULE", "APPLY_REVERT", "RESTORE_DIET"]).parse(data.get("action"));
   const observation = trialObservation.nullable().parse(data.get("observation") || null);
   const outcomeNote = z.string().trim().max(700).parse(data.get("outcomeNote") ?? "");
   const days = action === "EXTEND" ? z.coerce.number().int().min(1).max(90).parse(data.get("days")) : 0;
@@ -35,13 +36,14 @@ export async function recordDecisionOutcome(data: FormData) {
   if (!old.success || old.data.outcome || old.data.dueOn !== data.get("dueOn")) return error();
   const now = new Date();
   const applyRevert = action === "APPLY_REVERT";
+  const restoreDiet = action === "RESTORE_DIET";
   const closing = action !== "EXTEND" && action !== "RESCHEDULE";
   const training = "proposal" in row ? row : null;
-  if (applyRevert && (!training || old.data.mode !== "TRIAL")) return error();
+  if ((applyRevert && !training) || (restoreDiet && source !== "NUTRITION") || ((applyRevert || restoreDiet) && old.data.mode !== "TRIAL")) return error();
   const followUp = action === "EXTEND"
     ? { ...old.data, dueOn: dateAfter([old.data.dueOn, today].sort()[1], days), outcomeNote }
     : action === "RESCHEDULE" ? { ...old.data, dueOn: newDate.data! }
-    : { ...old.data, outcome: applyRevert ? "REVERT" : action, outcomeNote };
+    : { ...old.data, outcome: applyRevert || restoreDiet ? "REVERT" : action, outcomeNote };
   const muscleId = training?.sourceDecision?.targetMuscleId;
   const slots = followUpObject(payload.appliedPreview).slots;
   const exerciseIds = Array.isArray(slots) ? [...new Set(slots.map(followUpObject).flatMap(slot =>
@@ -51,10 +53,29 @@ export async function recordDecisionOutcome(data: FormData) {
       exerciseIds, from: training.decidedAt, proposal: payload }, now) : null;
   const next = { ...payload, followUp,
     ...(closing && old.data.mode === "TRIAL" ? { reviewedOutcome: { reviewedAt: now.toISOString(), observation, volume,
-      implementation: applyRevert ? "REVERT_APPLIED" : "NO_CHANGE" } } : {}),
+      implementation: applyRevert || restoreDiet ? "REVERT_APPLIED" : "NO_CHANGE" } } : {}),
     ...(source === "NUTRITION" && old.data.mode === "TRIAL" ? { reviewDueOn: closing ? null : followUp.dueOn } : {}) } as Prisma.InputJsonValue;
   const revision = { equals: raw as Prisma.InputJsonValue };
-  const saved = await (applyRevert && training
+  const saved = await (restoreDiet
+    ? prisma.$transaction(async tx => {
+      const state = await tx.nutritionState.findUnique({ where: { userId } });
+      const base = baselineSchema.safeParse(state?.baseline);
+      const restored = base.success ? restoreNutritionPortion(base.data, payload.portionRestore) : null;
+      if (!state || !restored || state.requestToken) throw new VolumeTrialRestoreUnavailable();
+      const changed = await tx.nutritionState.updateMany({ where: { userId, revision: state.revision, requestToken: null },
+        data: { baseline: restored as Prisma.InputJsonValue, revision: { increment: 1 }, draft: Prisma.DbNull } });
+      if (!changed.count) throw new VolumeTrialRestoreUnavailable();
+      const result = await tx.nutritionEvent.updateMany({ where: { id, userId, kind: "ACCEPTED", details: revision }, data: { details: next } });
+      if (!result.count) throw new VolumeTrialRestoreUnavailable();
+      await tx.nutritionEvent.create({ data: { userId, kind: "BASELINE", baseline: restored as Prisma.InputJsonValue,
+        details: { summary: "Previous meal portion restored after trial review." } } });
+      return result;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }).catch(error => {
+      if (error instanceof VolumeTrialRestoreUnavailable || (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034"))
+        redirect("/plan/follow-ups?dietRestoreError=1");
+      throw error;
+    })
+    : applyRevert && training
     ? prisma.$transaction(async tx => {
       await restoreVolumeTrial(tx, { userId, blockId: training.mesocycleId, muscleId, acceptedAt: training.decidedAt,
         snapshot: payload.trialRestore, now });
@@ -73,5 +94,5 @@ export async function recordDecisionOutcome(data: FormData) {
   for (const path of ["/dashboard", "/plan/follow-ups", "/plan/nutrition", "/ai-analysis/volume"]) revalidatePath(path);
   revalidatePath("/plan", "layout");
   revalidatePath("/programs", "layout");
-  redirect(applyRevert ? "/plan/follow-ups?restored=1" : "/plan/follow-ups");
+  redirect(restoreDiet ? "/plan/follow-ups?dietRestored=1" : applyRevert ? "/plan/follow-ups?restored=1" : "/plan/follow-ups");
 }

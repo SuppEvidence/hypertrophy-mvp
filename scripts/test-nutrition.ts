@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   applyChanges,
+  defaultDietProposalSchema,
+  nutritionPortionRestore,
+  restoreNutritionPortion,
   baselineSchema,
   proposalSchema,
   type Baseline,
@@ -129,3 +132,25 @@ assert.ok(migration.includes("FROM PUBLIC, anon, authenticated"));
 console.log(
   "Nutrition deltas, unknown estimates, validation, targeted-context and integration boundaries passed.",
 );
+
+const portion = defaultDietProposalSchema.parse({ ...p, changes: [{ ...p.changes[0], portionEdit: {
+  timing: "TRAINING_DAYS", updatedFoods: "Usual lunch plus one scoop of rice",
+} }] });
+const trial = applyChanges(baseline, portion);
+assert.equal(trial.meals[0].foods, baseline.meals[0].foods);
+assert.equal(trial.meals[0].trainingFoods, "Usual lunch plus one scoop of rice");
+assert.equal(trial.dailyMacros.carbs, null, "A training-day-only change is not a daily total");
+assert.equal(trial.dailyMacros.protein, 170);
+assert.deepEqual(trial.instructions, [], "The change is already in the saved meal text");
+const restore = nutritionPortionRestore(baseline, trial, portion);
+assert.deepEqual(restoreNutritionPortion(trial, restore), baseline);
+assert.equal(restoreNutritionPortion({ ...trial, meals: [{ ...trial.meals[0], trainingFoods: "Different lunch" }] }, restore), null);
+assert.equal(restoreNutritionPortion({ ...trial, goal: "Keep my current weight" }, restore)?.goal, "Keep my current weight");
+assert.equal(defaultDietProposalSchema.safeParse({ ...portion, changes: [...portion.changes, ...portion.changes] }).success, false);
+assert.equal(defaultDietProposalSchema.safeParse({ ...portion, changes: [{ ...portion.changes[0], mealId: null }] }).success, false);
+const defaultEdit = defaultDietProposalSchema.parse({ ...portion, changes: [{ ...portion.changes[0], portionEdit: {
+  timing: "EVERYDAY", updatedFoods: "Usual lunch with one bowl of rice",
+} }] });
+assert.equal(applyChanges(trial, defaultEdit).meals[0].trainingFoods, trial.meals[0].trainingFoods);
+assert.throws(() => applyChanges(trial, portion), /leaves the meal unchanged/);
+console.log("Default meals, training-day edits, optional estimates and portion restore passed.");

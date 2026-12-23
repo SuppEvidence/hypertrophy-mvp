@@ -229,12 +229,10 @@ export function NutritionCoach({ initial }: { initial: View }) {
       <Card>
         <fieldset disabled={locked} className="space-y-4">
           <legend className="mb-3 text-lg font-semibold">
-            Your diet baseline
+            Your default diet
           </legend>
           <p className="text-sm text-slate-400">
-            Describe your usual meals and portions. Macro estimates are
-            optional; daily estimates can differ from meal totals. Blank means
-            unknown. This is a reusable baseline, not a daily food log.
+            Save meals you can repeat without logging them every day. Scoops, bowls, slices and package sizes are enough. Add a training-day version only where your usual meal differs.
           </p>
           <Text
             label="Goal and desired phase direction"
@@ -255,13 +253,11 @@ export function NutritionCoach({ initial }: { initial: View }) {
             value={baseline.activity}
             onChange={(activity) => setBaseline({ ...baseline, activity })}
           />
-          <Macros
-            label="Approximate daily macros"
-            value={baseline.dailyMacros}
-            onChange={(dailyMacros) =>
-              setBaseline({ ...baseline, dailyMacros })
-            }
-          />
+          <details className="space-y-2">
+            <summary className="cursor-pointer text-sm text-slate-400">Optional daily macro estimates</summary>
+            <Macros label="Approximate daily macros" value={baseline.dailyMacros}
+              onChange={(dailyMacros) => setBaseline({ ...baseline, dailyMacros })} />
+          </details>
           {baseline.meals.map((meal, i) => (
             <div
               key={meal.id}
@@ -293,18 +289,16 @@ export function NutritionCoach({ initial }: { initial: View }) {
                   })
                 }
               />
-              <Macros
-                label="Approximate meal macros"
-                value={meal.macros}
-                onChange={(macros) =>
-                  setBaseline({
-                    ...baseline,
-                    meals: baseline.meals.map((m) =>
-                      m.id === meal.id ? { ...m, macros } : m,
-                    ),
-                  })
-                }
-              />
+              <details className="space-y-2">
+                <summary className="cursor-pointer text-sm text-slate-400">Training-day version</summary>
+                <Text label="Full meal on training days (blank uses the default)" max={1500} value={meal.trainingFoods ?? ""}
+                  onChange={(trainingFoods) => setBaseline({ ...baseline, meals: baseline.meals.map(m => m.id === meal.id ? { ...m, trainingFoods } : m) })} />
+              </details>
+              <details className="space-y-2">
+                <summary className="cursor-pointer text-sm text-slate-400">Optional meal macro estimates</summary>
+                <Macros label="Approximate meal macros" value={meal.macros}
+                  onChange={(macros) => setBaseline({ ...baseline, meals: baseline.meals.map(m => m.id === meal.id ? { ...m, macros } : m) })} />
+              </details>
               <Button
                 type="button"
                 variant="ghost"
@@ -532,9 +526,13 @@ export function NutritionCoach({ initial }: { initial: View }) {
                       <p className="text-sm text-orange-200">
                         {baseline.meals.find((m) => m.id === c.mealId)?.name ??
                           "Across the day"}{" "}
-                        · {deltas(c)}
+                        · {c.portionEdit?.timing === "TRAINING_DAYS" ? "Training days" : c.portionEdit ? "Default meal" : deltas(c)}
                       </p>
                       <p className="mt-1">{c.instruction}</p>
+                      {c.portionEdit && <details className="mt-2 text-sm text-slate-300">
+                        <summary className="cursor-pointer">Preview saved meal</summary>
+                        <p className="mt-1 whitespace-pre-wrap">{c.portionEdit.updatedFoods}</p>
+                      </details>}
                       <p className="mt-1 text-sm text-slate-400">
                         {c.rationale}
                       </p>
@@ -558,7 +556,7 @@ export function NutritionCoach({ initial }: { initial: View }) {
                           checked={applyPhase}
                           onChange={(e) => setApplyPhase(e.target.checked)}
                         />
-                        Also apply this phase today (UTC). Existing future phase
+                        Also apply this phase today (Helsinki time). Existing future phase
                         entries remain scheduled.
                       </label>
                     </div>
@@ -581,6 +579,9 @@ export function NutritionCoach({ initial }: { initial: View }) {
                       ))}
                     </ul>
                   )}
+                  {view.portionTrialId && draft.proposal.changes.length > 0 && <p className="text-sm text-amber-200">
+                    Review your <Link className="underline" href={`/plan/follow-ups?review=${view.portionTrialId}#trial-${view.portionTrialId}`}>current portion trial</Link> before starting another.
+                  </p>}
                   <form key={draft.reviewedAt} onSubmit={(event) => {
                     event.preventDefault();
                     const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
@@ -596,8 +597,8 @@ export function NutritionCoach({ initial }: { initial: View }) {
                       days={draft.proposal.reviewAfterDays}
                       evidence={["Bodyweight and waist", "Adherence and appetite", "Performance"]} />
                     <div className="flex flex-wrap gap-2">
-                      <Button type="submit" value="accept" disabled={Boolean(pending) || view.evidenceChanged}>
-                        Accept {applyPhase ? "adjustments & phase" : "diet adjustments only"}
+                      <Button type="submit" value="accept" disabled={Boolean(pending) || view.evidenceChanged || Boolean(view.portionTrialId && draft.proposal.changes.length)}>
+                        {draft.proposal.changes.length ? (applyPhase ? "Start portion trial & apply phase" : "Start portion trial") : (applyPhase ? "Apply phase" : "Keep default diet")}
                       </Button>
                       <Button type="submit" value="decline" variant="ghost" disabled={Boolean(pending)}>Dismiss proposal</Button>
                       <Button type="submit" value="defer" variant="ghost" disabled={Boolean(pending)}>Defer and remind me</Button>

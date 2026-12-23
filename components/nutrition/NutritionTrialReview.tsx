@@ -16,7 +16,7 @@ export function NutritionTrialReview({ id, acceptedOn, today, saved, review }: {
     <form className="mt-3 space-y-3 text-sm" action={async data => {
       const number = (key: string) => data.get(key) ? Number(data.get(key)) : null;
       const parsed = trialAdherence.safeParse({
-        startedOn: data.get("startedOn") || null, status: data.get("status"), followed: number("followed"),
+        startedOn: data.get("startedOn") || (["MOSTLY", "PARTLY"].includes(String(data.get("status"))) ? acceptedOn : null), status: data.get("status"), followed: number("followed"),
         opportunities: number("opportunities"), unit: data.get("unit"), barrier: data.get("barrier") || null, note: data.get("note"),
       });
       if (!parsed.success) { setMessage(parsed.error.issues[0]?.message ?? "Check your entries."); return; }
@@ -27,14 +27,16 @@ export function NutritionTrialReview({ id, acceptedOn, today, saved, review }: {
         setMessage("Could not save this check-in or review. Check the trial is still open and retry.");
       }
     }}>
-      <label className="block">Actual start date (leave blank if unknown or not started)
-        <input type="date" name="startedOn" min={acceptedOn} max={today} defaultValue={saved?.startedOn ?? ""} className={field} />
-      </label>
       <label className="block">How closely did you follow this change?
         <select name="status" defaultValue={saved?.status ?? "UNKNOWN"} className={field}>
           <option value="UNKNOWN">Not reported</option><option value="MOSTLY">Mostly followed</option>
           <option value="PARTLY">Partly followed</option><option value="NOT_YET">Not started</option>
         </select>
+      </label>
+      <details className="space-y-2">
+        <summary className="cursor-pointer text-xs text-slate-400">Optional: start date, counts or barriers</summary>
+      <label className="block">Actual start date (blank uses acceptance date if you followed it)
+        <input type="date" name="startedOn" min={acceptedOn} max={today} defaultValue={saved?.startedOn ?? ""} className={field} />
       </label>
       <div className="grid gap-2 sm:grid-cols-3">
         <label>Times followed<input type="number" name="followed" min={0} max={365} defaultValue={saved?.followed ?? ""} className={field} /></label>
@@ -44,6 +46,7 @@ export function NutritionTrialReview({ id, acceptedOn, today, saved, review }: {
       <p className="text-xs text-slate-400">A rough estimate is enough. Count only days or workouts when you planned to make this change.</p>
       <label className="block">What got in the way?<select name="barrier" defaultValue={saved?.barrier ?? ""} className={field}><option value="">Optional</option>{barriers.map(barrier => <option key={barrier}>{barrier}</option>)}</select></label>
       <label className="block">Anything else? (optional)<textarea name="note" maxLength={500} defaultValue={saved?.note ?? ""} className={field} /></label>
+      </details>
       <div className="flex flex-wrap gap-2">
         <Button name="intent" value="save" variant="secondary">Save check-in</Button>
         <Button name="intent" value="review" pendingText="Reviewing this change…">Review this change</Button>

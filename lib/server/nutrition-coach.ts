@@ -1,4 +1,4 @@
-import { createFollowUp } from "@/lib/coaching/decision-follow-up";
+import { createFollowUp, followUpSchema } from "@/lib/coaching/decision-follow-up";
 import { helsinkiDate as followUpToday } from "@/lib/coaching/weekly-coach-calendar";
 import "server-only";
 import { randomUUID } from "node:crypto";
@@ -16,7 +16,8 @@ import {
   baselineSchema,
   draftSchema,
   emptyBaseline,
-  proposalSchema,
+  defaultDietProposalSchema,
+  nutritionPortionRestore,
   applyChanges,
   discussionBaseline,
   type Draft,
@@ -32,7 +33,7 @@ const json = (v: unknown) =>
 const leaseMs = 300000;
 const patchSchema = z.object(
   Object.fromEntries(
-    Object.entries(proposalSchema.shape).map(([key, value]) => [
+    Object.entries(defaultDietProposalSchema.shape).map(([key, value]) => [
       key,
       value.nullable(),
     ]),
@@ -45,8 +46,23 @@ const discussionSchema = z.object({
   clearPhase: z.boolean(),
 });
 
+async function openPortionTrial(userId: string, db: Prisma.TransactionClient = prisma) {
+  const events = await db.nutritionEvent.findMany({
+    where: { userId, kind: "ACCEPTED", AND: [
+      { details: { path: ["portionRestore", "before", "id"], not: Prisma.AnyNull } },
+      { details: { path: ["followUp", "outcome"], equals: Prisma.AnyNull } },
+    ] },
+    orderBy: { createdAt: "desc" }, select: { details: true, id: true },
+  });
+  return events.find(event => {
+    const details = event.details as Record<string, unknown> | null;
+    const followUp = followUpSchema.safeParse(details?.followUp);
+    return followUp.success && followUp.data.mode === "TRIAL" && !followUp.data.outcome && Boolean(details?.portionRestore);
+  })?.id ?? null;
+}
+
 export async function getNutritionView(userId: string) {
-  const [row, events, phases, stamp] = await Promise.all([
+  const [row, events, phases, stamp, portionTrialId] = await Promise.all([
     prisma.nutritionState.findUnique({ where: { userId } }),
     prisma.nutritionEvent.findMany({
       where: { userId },
@@ -60,11 +76,13 @@ export async function getNutritionView(userId: string) {
       take: 24,
     }),
     nutritionEvidenceStamp(userId),
+    openPortionTrial(userId),
   ]);
   const draft = draftSchema.safeParse(row?.draft);
   return {
     revision: row?.revision ?? 0,
     saved: Boolean(row),
+    portionTrialId,
     baseline: row ? baselineSchema.parse(row.baseline) : emptyBaseline,
     draft: draft.success ? draft.data : null,
     evidenceChanged:
@@ -161,6 +179,7 @@ export async function runNutritionAction(userId: string, raw: unknown) {
           ? {
               mode: "OUTCOME_REVIEW",
               baseline,
+              openPortionTrial: Boolean(await openPortionTrial(userId)),
               evidence: await buildNutritionEvidence(userId),
               question: input.message ?? null,
             }
@@ -186,7 +205,7 @@ export async function runNutritionAction(userId: string, raw: unknown) {
           text: {
             format:
               input.operation === "REVIEW"
-                ? zodTextFormat(proposalSchema, "nutrition_review")
+                ? zodTextFormat(defaultDietProposalSchema, "nutrition_review")
                 : zodTextFormat(discussionSchema, "nutrition_discussion"),
           },
         },
@@ -199,7 +218,7 @@ export async function runNutritionAction(userId: string, raw: unknown) {
         );
       let next: Draft;
       if (input.operation === "REVIEW") {
-        const proposal = proposalSchema.parse(response.output_parsed);
+        const proposal = defaultDietProposalSchema.parse(response.output_parsed);
         next = {
           reviewedAt: new Date().toISOString(),
           evidenceStamp: stamp,
@@ -213,7 +232,7 @@ export async function runNutritionAction(userId: string, raw: unknown) {
             ([, value]) => value !== null,
           ),
         );
-        const proposal = proposalSchema.parse({
+        const proposal = defaultDietProposalSchema.parse({
           ...draft!.proposal,
           ...patch,
           ...(answer.clearPhase
@@ -319,8 +338,11 @@ export async function runNutritionAction(userId: string, raw: unknown) {
             "Nutrition: evidence changed since the review. Run a new outcome review before accepting.",
           );
         const next = applyChanges(baseline, draft.proposal);
+        const portionRestore = nutritionPortionRestore(baseline, next, draft.proposal);
+        if (portionRestore && await openPortionTrial(userId, tx))
+          throw new Error("Nutrition: close the current portion trial in Plan → Follow-ups before starting another.");
         const now = new Date();
-        const today = new Date(`${now.toISOString().slice(0, 10)}T00:00:00Z`);
+        const today = new Date(`${followUpToday(now)}T00:00:00Z`);
         const followUp = createFollowUp(input.followUp ?? {}, followUpToday(now), {
           days: draft.proposal.reviewAfterDays, expected: draft.proposal.reviewCriteria.slice(0, 700),
           evidence: ["Bodyweight and waist", "Adherence and appetite", "Performance"],
@@ -353,8 +375,9 @@ export async function runNutritionAction(userId: string, raw: unknown) {
                 ? today.toISOString().slice(0, 10)
                 : null,
               trainingHandoff: `${draft.proposal.phase && !phaseApplied ? "Proposed phase was not accepted; retain the declared phase. " : ""}${draft.proposal.trainingHandoff}`,
-              followUp,
-              reviewDueOn: followUp.dueOn,
+              portionRestore,
+              followUp: draft.proposal.changes.length || phaseApplied ? followUp : null,
+              reviewDueOn: draft.proposal.changes.length || phaseApplied ? followUp.dueOn : null,
               reviewedAt: draft.reviewedAt,
               reviewCriteria: followUp.expected,
             }),

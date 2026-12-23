@@ -63,7 +63,7 @@ async function evidenceFor(userId: string, row: Awaited<ReturnType<typeof listDe
   ].filter(Boolean) as string[];
 }
 
-export default async function FollowUpsPage({ searchParams }: { searchParams: Promise<{ changed?: string; dateError?: string; review?: string; restored?: string; restoreError?: string }> }) {
+export default async function FollowUpsPage({ searchParams }: { searchParams: Promise<{ changed?: string; dateError?: string; review?: string; restored?: string; restoreError?: string; dietRestored?: string; dietRestoreError?: string }> }) {
   const userId = await requireUserId();
   const [rows, query] = await Promise.all([listDecisionFollowUps(userId), searchParams]);
   const today = helsinkiDate();
@@ -75,6 +75,8 @@ export default async function FollowUpsPage({ searchParams }: { searchParams: Pr
     {query.dateError && <p role="alert">Choose a reminder date from today through the next year.</p>}
     {query.restored && <p role="status">Previous dose restored for the current block. Your approved weekly plan stays as saved; review it if you want to apply the restored dose this week.</p>}
     {query.restoreError && <p role="alert">This trial can’t be safely reverted from its saved baseline. The plan was not changed. Review the current dose in Volume Coach.</p>}
+    {query.dietRestored && <p role="status">Previous meal portion restored. Your nutrition phase is unchanged.</p>}
+    {query.dietRestoreError && <p role="alert">This meal or its estimates changed since the trial. Your diet was left as saved; review the portion in Nutrition &amp; Phase.</p>}
     {!open.length && <Card>No open follow-ups.</Card>}
     {await Promise.all(open.map(async row => <Card key={row.id} id={`trial-${row.id}`} className="space-y-3">
       <div><p className="text-xs text-orange-300">{row.followUp.mode === "DEFERRED" ? "Deferred" : "Trial"} · {row.followUp.dueOn <= today ? "Due" : "Review"} {row.followUp.dueOn}</p>
@@ -111,7 +113,7 @@ export default async function FollowUpsPage({ searchParams }: { searchParams: Pr
         <p className="text-xs text-slate-400">Recording an outcome does not edit the plan. To change it, open the relevant coach or use the restore option when available.</p>
         <div className="flex flex-wrap gap-2">
           {row.followUp.mode === "TRIAL" ? <>
-            <Button name="action" value="KEEP" variant="secondary">Keep</Button>
+            <Button name="action" value="KEEP" variant="secondary">{row.source === "NUTRITION" && row.dietRestore ? "Keep as default" : "Keep"}</Button>
             <Button name="action" value="ADJUST" variant="secondary">Record adjustment</Button>
             <Button name="action" value="REVERT" variant="secondary">Record decision to revert</Button>
           </> : <Button name="action" value="KEEP" variant="secondary">Close reminder</Button>}
@@ -119,6 +121,15 @@ export default async function FollowUpsPage({ searchParams }: { searchParams: Pr
           <Button name="action" value="EXTEND" variant="ghost">Extend</Button>
         </div>
       </form>
+      {row.source === "NUTRITION" && row.followUp.mode === "TRIAL" && row.dietRestore && <details className="rounded border border-slate-700 p-3 text-sm">
+        <summary className="cursor-pointer">Restore previous portion</summary>
+        <p className="my-2 text-xs text-slate-300">Restore {row.dietRestore.before.name} to its previous version. Your phase and unrelated meals stay as saved.</p>
+        <form action={recordDecisionOutcome}>
+          <input type="hidden" name="id" value={row.id} /><input type="hidden" name="source" value={row.source} />
+          <input type="hidden" name="dueOn" value={row.followUp.dueOn} /><input type="hidden" name="action" value="RESTORE_DIET" />
+          <Button type="submit" variant="secondary">Approve restoring previous portion</Button>
+        </form>
+      </details>}
       {row.source === "VOLUME" && row.followUp.mode === "TRIAL" && row.restore && <details className="rounded border border-slate-700 p-3 text-sm">
         <summary className="cursor-pointer">Preview restoring previous volume</summary>
         <p className="my-2 text-xs text-slate-300">{row.restore.from} → {row.restore.to} target effective sets/week. Restores the trial’s changed slots and movement targets if they still match the approved change. Your approved weekly plan and completed workouts stay as saved.</p>
@@ -136,6 +147,6 @@ export default async function FollowUpsPage({ searchParams }: { searchParams: Pr
       </details>}
     </Card>))}
     {closed.length > 0 && <Card><details><summary className="cursor-pointer">Recent closed follow-ups</summary><ul className="mt-3 space-y-3 text-sm">{closed.map(row =>
-      <li key={row.id}><strong>{row.title}</strong> · {row.followUp.mode === "DEFERRED" ? "Reminder closed" : row.followUp.outcome?.toLowerCase()}<p>{row.summary}</p>{row.reviewed?.observation && <p>{trialObservationLabels[row.reviewed.observation]}</p>}{row.reviewed?.implementation === "REVERT_APPLIED" && <p>Previous volume restored.</p>}{row.followUp.outcomeNote && <p className="text-slate-400">{row.followUp.outcomeNote}</p>}</li>)}</ul></details></Card>}
+      <li key={row.id}><strong>{row.title}</strong> · {row.followUp.mode === "DEFERRED" ? "Reminder closed" : row.followUp.outcome?.toLowerCase()}<p>{row.summary}</p>{row.reviewed?.observation && <p>{trialObservationLabels[row.reviewed.observation]}</p>}{row.reviewed?.implementation === "REVERT_APPLIED" && <p>{row.source === "NUTRITION" ? "Previous portion restored." : "Previous volume restored."}</p>}{row.followUp.outcomeNote && <p className="text-slate-400">{row.followUp.outcomeNote}</p>}</li>)}</ul></details></Card>}
   </div>;
 }
