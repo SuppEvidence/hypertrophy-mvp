@@ -1,3 +1,4 @@
+import { coachingGoalEvent } from "./coaching-goals";
 import { compactComparableExposures } from "@/lib/coaching/exposure-tolerance";
 import { getReviewedTrialMemory } from "./trial-outcomes";
 import { maskExcludedCircumferences } from "@/lib/coaching/circumference-trends";
@@ -47,7 +48,7 @@ export async function getNutritionTrainingContext(
       ),
     ).toISOString(),
     acceptedAt: accepted?.createdAt.toISOString() ?? null,
-    goal: baseline.success ? baseline.data.goal : null,
+    goalAtAcceptance: baseline.success ? baseline.data.goal || null : null,
     acceptedChange:
       typeof details?.summary === "string"
         ? details.summary.slice(0, 1200)
@@ -104,7 +105,7 @@ export async function nutritionEvidenceStamp(
         _count: true,
       }),
       db.nutritionEvent.aggregate({
-        where: { userId, kind: { in: ["BASELINE", "ACCEPTED", "CHECK_IN"] } },
+        where: { userId, kind: { in: ["BASELINE", "ACCEPTED", "CHECK_IN", coachingGoalEvent] } },
         _max: { createdAt: true },
         _count: true,
       }),
@@ -173,7 +174,7 @@ export async function buildNutritionEvidence(userId: string) {
         take: 24,
       }),
       prisma.nutritionEvent.findMany({
-        where: { userId },
+        where: { userId, kind: { not: coachingGoalEvent } },
         orderBy: { createdAt: "desc" },
         take: 12,
         select: { kind: true, createdAt: true, details: true },
@@ -197,7 +198,7 @@ export async function buildNutritionEvidence(userId: string) {
       }),
       prisma.userSettings.findUnique({
         where: { userId },
-        select: { physiqueGoal: true, physiqueTrainingLevel: true },
+        select: { physiqueTrainingLevel: true },
       }),
     ]);
   // Average one value per day first so repeated logging does not overweight a day.

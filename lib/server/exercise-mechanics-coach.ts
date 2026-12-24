@@ -1,3 +1,4 @@
+import { getCoachingGoals } from "./coaching-goals";
 import { getReviewedTrialMemory } from "./trial-outcomes";
 import { bodybuildingTargetWhere } from "@/lib/muscles/bodybuilding-targets";
 import "server-only";
@@ -54,7 +55,8 @@ export async function runExerciseMechanicsCoach(userId: string, exerciseId: stri
         select: { weight: true, reps: true, rir: true, setType: { select: { name: true } } } } } });
     const aiConfig = getCoachingModelConfig("EXERCISE_PROFILE");
     const start = Date.now();
-    const context = { reviewedTrials: await getReviewedTrialMemory(userId, { exerciseIds: [exerciseId], maximum: 2 }), approvedMesocycleDesign: await currentDesignIntent(userId,exerciseId), exercise: exercise.name, movement: exercise.movementGroup.name, catalogMuscles: muscleCatalogContext(muscles),
+    const goals = await getCoachingGoals(userId);
+    const context = { athletePhysiqueTarget: goals.longTerm, goalScope: "Use the target only for practical suitability; classify observed mechanics independently.", reviewedTrials: await getReviewedTrialMemory(userId, { exerciseIds: [exerciseId], maximum: 2 }), approvedMesocycleDesign: await currentDesignIntent(userId,exerciseId), exercise: exercise.name, movement: exercise.movementGroup.name, catalogMuscles: muscleCatalogContext(muscles),
       currentPrimary: exercise.primaryMuscles.map(l => l.muscle.name), currentSecondary: exercise.secondaryMuscles.map(l => l.muscle.name),
       setupNotes: exercise.setupNotes, tags: exercise.tags, userSetup: setup, coachingNotes: existing?.notes,
       previousAccepted: acceptedBase?.profile ?? null,

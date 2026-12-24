@@ -331,7 +331,7 @@ export function MesocycleDesigner({
               </span>
             </label>
             <label className="block">
-              Goals
+              Goals for this block
               <textarea
                 className={field}
                 maxLength={1600}

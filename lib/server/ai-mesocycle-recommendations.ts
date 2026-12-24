@@ -1,5 +1,6 @@
 "use server";
 
+import { getCoachingGoals } from "./coaching-goals";
 import { compactComparableExposures } from "@/lib/coaching/exposure-tolerance";
 import { getReviewedTrialMemory } from "./trial-outcomes";
 import { summarizeHistoricalMesocycle } from "@/lib/coaching/historical-mesocycle";
@@ -599,6 +600,7 @@ async function buildMesocycleContext(userId: string, requestedMesocycleId?: stri
     }
   }
   const context = {
+    coachingGoals: await getCoachingGoals(userId),
     reviewedTrials: await getReviewedTrialMemory(userId, { nutrition: true, weekly: true }),
     localRecovery: await getLocalRecoveryContext(userId),
     approvedMesocycleDesign: approvedDesignContext(mesocycle.approvedDesign),

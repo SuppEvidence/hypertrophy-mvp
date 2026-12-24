@@ -1,3 +1,4 @@
+import { getCoachingGoals } from "./coaching-goals";
 import { getReviewedTrialMemory } from "./trial-outcomes";
 import { getLocalRecoveryContext } from "./local-recovery";
 import { getNutritionTrainingContext } from "./nutrition-context";
@@ -559,7 +560,7 @@ export async function generatePreWorkoutCoachPlanForUser(userId: string, rawInpu
     ...aiConfig.request,
     input: [
       { role: "system", content: SYSTEM_INSTRUCTIONS },
-      { role: "user", content: `Construct today's pre-session proposal from this context.\n\n${JSON.stringify(modelContext(context))}` },
+      { role: "user", content: `Construct today's pre-session proposal from this context.\n\n${JSON.stringify({ ...modelContext(context), coachingGoals: await getCoachingGoals(userId) })}` },
     ],
     text: { format: zodTextFormat(runtimeSchema(context), "pre_workout_coach") },
   }, aiConfig.options);

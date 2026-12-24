@@ -1,3 +1,4 @@
+import { getCoachingGoals } from "./coaching-goals";
 import { compactComparableExposures } from "@/lib/coaching/exposure-tolerance";
 import { getReviewedTrialMemory } from "./trial-outcomes";
 import { maskExcludedCircumferences } from "@/lib/coaching/circumference-trends";
@@ -145,7 +146,7 @@ export async function buildDesignEvidence(userId: string, compact = false) {
     }),
     prisma.userSettings.findUnique({
       where: { userId },
-      select: { physiqueGoal: true, physiqueTrainingLevel: true },
+      select: { physiqueTrainingLevel: true },
     }),
     getPhysiqueEvidence(userId),
     getEnergyPhaseContext(userId),
@@ -180,6 +181,7 @@ export async function buildDesignEvidence(userId: string, compact = false) {
   });
   return JSON.parse(
     JSON.stringify({
+      coachingGoals: await getCoachingGoals(userId),
       reviewedTrials: await getReviewedTrialMemory(userId, { nutrition: true, weekly: true, maximum: 5 }),
       localRecovery: await getLocalRecoveryContext(userId),
       generatedAt: new Date().toISOString(),

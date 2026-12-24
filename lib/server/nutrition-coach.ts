@@ -27,6 +27,7 @@ import {
   buildNutritionEvidence,
   nutritionEvidenceStamp,
 } from "./nutrition-context";
+import { coachingGoalEvent, getCoachingGoals } from "./coaching-goals";
 import { interpretEnergyPhase } from "@/lib/coaching/energy-phase";
 const json = (v: unknown) =>
   JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
@@ -65,7 +66,7 @@ export async function getNutritionView(userId: string) {
   const [row, events, phases, stamp, portionTrialId] = await Promise.all([
     prisma.nutritionState.findUnique({ where: { userId } }),
     prisma.nutritionEvent.findMany({
-      where: { userId },
+      where: { userId, kind: { not: coachingGoalEvent } },
       orderBy: { createdAt: "desc" },
       take: 20,
       select: { id: true, kind: true, createdAt: true, details: true },
@@ -174,18 +175,21 @@ export async function runNutritionAction(userId: string, raw: unknown) {
         input.operation === "REVIEW"
           ? getCoachingModelConfig("NUTRITION_REVIEW")
           : getCoachingModelConfig("NUTRITION_DISCUSSION");
+      const coachingGoals = await getCoachingGoals(userId);
+      const currentBaseline = { ...baseline, goal: coachingGoals.phaseAim ?? "" };
       const payload =
         input.operation === "REVIEW"
           ? {
               mode: "OUTCOME_REVIEW",
-              baseline,
+              baseline: currentBaseline,
+              coachingGoals,
               openPortionTrial: Boolean(await openPortionTrial(userId)),
               evidence: await buildNutritionEvidence(userId),
               question: input.message ?? null,
             }
           : {
               mode: "DISCUSSION",
-              baseline: discussionBaseline(baseline, input.message!),
+              baseline: discussionBaseline(currentBaseline, input.message!),
               reviewedAt: draft!.reviewedAt,
               savedProposal: draft!.proposal,
               evidenceChanged:
@@ -297,13 +301,13 @@ export async function runNutritionAction(userId: string, raw: unknown) {
         if (!input.baseline) throw new Error("Nutrition: provide a baseline.");
         await tx.nutritionState.update({
           where: { userId },
-          data: { baseline: json(input.baseline), draft: Prisma.DbNull },
+          data: { baseline: json({ ...input.baseline, goal: baseline.goal }), draft: Prisma.DbNull },
         });
         await tx.nutritionEvent.create({
           data: {
             userId,
             kind: "BASELINE",
-            baseline: json(input.baseline),
+            baseline: json({ ...input.baseline, goal: baseline.goal }),
             details: {
               summary:
                 "Diet baseline manually updated; previous versions remain in history.",

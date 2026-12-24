@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, CalendarDays, ClipboardCheck, Layers3, Settings2, Utensils } from "lucide-react";
+import { ArrowRight, CalendarDays, ClipboardCheck, Layers3, Settings2, Target, Utensils } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { requireUserId } from "@/lib/auth/user";
@@ -37,6 +37,8 @@ export default async function PlanPage() {
       attention: savedWeek?.status === "PROPOSED" },
     { href: "/plan/blocks", title: "Mesocycle planner", description: "Manage the current block and design the next one.",
       icon: Layers3, status: design ? "Design draft saved" : current && block ? `Week ${block.currentWeek} of ${current.lengthWeeks}` : "No current block", attention: false },
+    { href: "/plan/goals", title: "Coaching goals", description: "Set your long-term direction and phase aim. See the priorities agreed for this block.",
+      icon: Target, status: "Shared by your coaches", attention: false },
     { href: "/plan/nutrition", title: "Nutrition & phase", description: "Review your diet baseline, outcomes, and phase.",
       icon: Utensils, status: dietDue ? "Review due" : nutrition?.draft ? "Proposal saved" : nutrition ? "Baseline saved" : "Set a baseline", attention: dietDue },
   ];

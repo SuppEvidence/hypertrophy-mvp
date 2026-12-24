@@ -122,7 +122,7 @@ export function NutritionCoach({ initial }: { initial: View }) {
       !baselineSchema.safeParse(baseline).success
     ) {
       setError(
-        "Add your goal and check meal names, macro ranges and text lengths.",
+        "Check meal names, macro ranges and text lengths.",
       );
       return;
     }
@@ -234,11 +234,7 @@ export function NutritionCoach({ initial }: { initial: View }) {
           <p className="text-sm text-slate-400">
             Save meals you can repeat without logging them every day. Scoops, bowls, slices and package sizes are enough. Add a training-day version only where your usual meal differs.
           </p>
-          <Text
-            label="Goal and desired phase direction"
-            value={baseline.goal}
-            onChange={(goal) => setBaseline({ ...baseline, goal })}
-          />
+          <p className="text-sm text-slate-300">The coach uses your <Link href="/plan/goals" className="text-orange-300 underline">shared phase aim</Link> when reviewing your diet.</p>
           <Text
             label="Preferences, restrictions and practical constraints"
             max={1500}

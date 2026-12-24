@@ -1,5 +1,6 @@
 "use server";
 
+import { getCoachingGoals } from "./coaching-goals";
 import { bodybuildingTargetWhere, nonBodybuildingTargetSlugs } from "@/lib/muscles/bodybuilding-targets";
 import { getReviewedTrialMemory } from "./trial-outcomes";
 import { readAdaptiveFinish } from "@/lib/coaching/adaptive-finish";
@@ -602,6 +603,7 @@ async function buildProgrammingContext(userId: string) {
   return {
     context: {
       localRecovery: await getLocalRecoveryContext(userId),
+      coachingGoals: await getCoachingGoals(userId),
       approvedMesocycleDesign: approvedDesignContext(mesocycle.approvedDesign),
       physiqueEvidence: await getPhysiqueEvidence(userId),
       policyVersion: TRAINING_POLICY_VERSION,

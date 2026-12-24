@@ -7,7 +7,7 @@ export const macrosSchema = z.object({
 });
 export const baselineSchema = z
   .object({
-    goal: z.string().trim().min(1).max(1200),
+    goal: z.string().trim().max(1200).default(""),
     constraints: z.string().max(1500),
     activity: z.string().max(800),
     dailyMacros: macrosSchema,

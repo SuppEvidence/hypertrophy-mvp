@@ -10,7 +10,7 @@ import { MesocycleDesigner } from "@/components/programs/MesocycleDesigner";
 export async function NextMesocycleDesign({ id }: { id?: string }) {
   const userId = await requireUserId();
   const query = { id };
-  const [refs, designs, physique, settings] = await Promise.all([
+  const [refs, designs, physique] = await Promise.all([
     getDesignReferences(userId),
     prisma.mesocycleDesign.findMany({
       where: { userId, status: { not: "ARCHIVED" } },
@@ -19,10 +19,6 @@ export async function NextMesocycleDesign({ id }: { id?: string }) {
       select: { id: true, status: true, updatedAt: true, brief: true },
     }),
     getPhysiqueEvidence(userId),
-    prisma.userSettings.findUnique({
-      where: { userId },
-      select: { physiqueGoal: true },
-    }),
   ]);
   let chosen = !query.id
     ? designs.find((d) => d.status === "DRAFT")?.id
@@ -71,13 +67,14 @@ export async function NextMesocycleDesign({ id }: { id?: string }) {
           </Link>
         ))}
       </nav>
+      <p className="text-sm text-slate-400">This brief is for the next block. Your <Link href="/plan/goals" className="text-orange-300 underline">shared goals</Link> are already available to the coach.</p>
       <MesocycleDesigner
         key={chosen ?? "new"}
         initial={initial}
         refs={refs}
         suggestions={suggestions}
         today={today}
-        defaultGoal={settings?.physiqueGoal ?? ""}
+        defaultGoal=""
       />
     </div>
   );
