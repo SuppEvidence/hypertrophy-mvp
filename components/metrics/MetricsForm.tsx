@@ -1,9 +1,11 @@
 "use client";
 import { useEffect, useState } from "react";
-import { browserDay } from "@/lib/recovery/dates";
+import { browserDay, shiftDay, validDay } from "@/lib/recovery/dates";
 import { readReport, type LocalObservation } from "@/lib/recovery/model";
 import { LocalRecoveryFields } from "./LocalRecoveryFields";
 import { ActivitySteps } from "./ActivitySteps";
+import { DailyDietAdherence } from "./DailyDietAdherence";
+import type { DailyAdherenceDay } from "@/lib/nutrition/daily-adherence";
 import { createMetricLog } from "@/lib/server/metrics";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
@@ -73,6 +75,8 @@ export function MetricsForm({
   initialDate,
   activeIssues = [],
   activityValues = [],
+  dietAdherence = [],
+  adherenceToday,
 }: {
   visibility: MetricVisibility;
   draft?: MetricDraft;
@@ -80,6 +84,8 @@ export function MetricsForm({
   initialDate?: string;
   activeIssues?: (LocalObservation & { observedAt: string })[];
   activityValues?: { date: string; steps: number }[];
+  dietAdherence?: DailyAdherenceDay[];
+  adherenceToday: string;
 }) {
   const requestedType =
     draft?.logType ??
@@ -95,6 +101,8 @@ export function MetricsForm({
     ? dateInputFromIso(draft.loggedAt)
     : safeInitialDate(initialDate);
   const [date, setDate] = useState(defaultDate);
+  const [logType, setLogType] = useState(defaultLogType);
+  const adherenceDay = validDay(date) && date <= adherenceToday ? shiftDay(date, -1) : null;
   const [clientToday, setClientToday] = useState("");
   useEffect(() => {
     const today = browserDay();
@@ -105,6 +113,7 @@ export function MetricsForm({
     draft?.checkinData && typeof draft.checkinData === "object"
       ? (draft.checkinData as {
           report?: unknown;
+          dietAdherence?: { date: string; value: Omit<DailyAdherenceDay, "date"> | null };
           activity?: { date: string; steps: number | null };
         })
       : null;
@@ -140,7 +149,8 @@ export function MetricsForm({
           </span>
           <select
             name="logType"
-            defaultValue={defaultLogType}
+            value={logType}
+            onChange={(event) => setLogType(event.target.value)}
             className={selectClass}
           >
             <option value="DAILY">Daily: bodyweight / waist</option>
@@ -329,6 +339,15 @@ export function MetricsForm({
           ) : null}
         </div>
       </details>
+
+      {logType === "DAILY" && adherenceDay ? (
+        <DailyDietAdherence
+          key={`${adherenceDay}:${draft?.id ?? ""}`}
+          date={adherenceDay}
+          saved={dietAdherence.find((day) => day.date === adherenceDay)}
+          draft={saved?.dietAdherence?.date === adherenceDay ? saved.dietAdherence : undefined}
+        />
+      ) : null}
 
       {visibility.steps ? (
         <ActivitySteps

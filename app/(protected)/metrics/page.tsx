@@ -27,7 +27,7 @@ export default async function MetricsPage({
 }) {
   const params = await searchParams;
   const [metricsData, metricVisibility] = await Promise.all([getMetricsPageData(), getUserSettingsForMetrics()]);
-  const { logs, draft, phases, activeIssues, activity } = metricsData;
+  const { logs, draft, phases, activeIssues, activity, dietAdherence, today } = metricsData;
 
   return (
     <div className="space-y-5">
@@ -55,6 +55,8 @@ export default async function MetricsPage({
       <MetricsForm
         activeIssues={activeIssues}
         activityValues={activity.editableDays}
+        dietAdherence={dietAdherence}
+        adherenceToday={today}
         visibility={metricVisibility}
         draft={draft}
         initialLogType={params?.logType}

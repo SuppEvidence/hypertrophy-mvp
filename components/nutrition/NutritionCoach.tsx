@@ -407,7 +407,9 @@ export function NutritionCoach({ initial }: { initial: View }) {
               <p className="text-sm text-slate-400">
                 Report how the current plan is going. Weight, circumferences,
                 recovery logs and accepted photo assessments come from your
-                existing check-ins.
+                existing check-ins. If you log diet adherence in Metrics, the
+                coach will use those answers during review. Leave implementation
+                below blank unless you have context to add.
               </p>
               <label className="block text-sm">
                 Implementation

@@ -6,7 +6,9 @@ import {
   persistLocalReport,
 } from "./local-recovery";
 import { localReportSchema, unknownReport } from "@/lib/recovery/model";
-import { activityToday, validDay } from "@/lib/recovery/dates";
+import { getDailyAdherence, parseDailyAdherence, writeDailyAdherence } from "./daily-nutrition-adherence";
+import { helsinkiDate } from "@/lib/coaching/weekly-coach-calendar";
+import { activityToday, shiftDay, validDay } from "@/lib/recovery/dates";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -65,6 +67,11 @@ export async function createMetricLog(formData: FormData) {
       : z.coerce.number().int().min(0).max(200000).parse(rawSteps);
   if (activitySteps !== null && !validDay(activityDate))
     throw new Error("Choose a valid steps date.");
+  const dietAdherence = input.logType === "DAILY" && formData.get("dietAdherenceStatus")
+    ? parseDailyAdherence(formData)
+    : null;
+  if (dietAdherence && dietAdherence.date !== shiftDay(input.loggedAt, -1))
+    throw new Error("Diet adherence belongs to the day before the measurement date.");
   const data = {
     userId,
     loggedAt:
@@ -73,6 +80,7 @@ export async function createMetricLog(formData: FormData) {
         : dateInputToDate(input.loggedAt),
     checkinData: {
       report,
+      ...(intent === "draft" ? { dietAdherence } : {}),
       activity: validDay(activityDate)
         ? { date: activityDate, steps: activitySteps }
         : null,
@@ -111,6 +119,7 @@ export async function createMetricLog(formData: FormData) {
       ? await tx.metricLog.update({ where: { id: existingDraft.id }, data })
       : await tx.metricLog.create({ data });
     if (intent !== "draft") {
+      if (dietAdherence) await writeDailyAdherence(tx, userId, dietAdherence);
       if (activitySteps !== null)
         await tx.dailyActivity.upsert({
           where: {
@@ -138,6 +147,7 @@ export async function createMetricLog(formData: FormData) {
   });
 
   revalidatePath("/metrics");
+  if (dietAdherence && intent !== "draft") revalidatePath("/plan", "layout");
   revalidatePath("/dashboard");
   revalidatePath("/train");
   revalidatePath("/ai-analysis/mesocycle");
@@ -200,13 +210,17 @@ export async function getMetricsPageData() {
       sorenessJointIrritation: log.sorenessJointIrritation,
     }),
   });
-  const [activeIssues, activity] = await Promise.all([
+  const today = helsinkiDate();
+  const [activeIssues, activity, dietAdherence] = await Promise.all([
     getActiveLocalIssues(userId),
     getActivityContext(userId, activityToday()),
+    getDailyAdherence(userId, shiftDay(today, -56), shiftDay(today, -1)),
   ]);
   return {
     activeIssues,
     activity,
+    dietAdherence,
+    today,
     logs: logs.map(mapLog),
     draft: draft ? mapLog(draft) : null,
     phases: phases.map((row) => ({

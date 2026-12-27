@@ -27,6 +27,7 @@ import {
   buildNutritionEvidence,
   nutritionEvidenceStamp,
 } from "./nutrition-context";
+import { dailyAdherenceKind } from "@/lib/nutrition/daily-adherence";
 import { coachingGoalEvent, getCoachingGoals } from "./coaching-goals";
 import { interpretEnergyPhase } from "@/lib/coaching/energy-phase";
 const json = (v: unknown) =>
@@ -66,7 +67,7 @@ export async function getNutritionView(userId: string) {
   const [row, events, phases, stamp, portionTrialId] = await Promise.all([
     prisma.nutritionState.findUnique({ where: { userId } }),
     prisma.nutritionEvent.findMany({
-      where: { userId, kind: { not: coachingGoalEvent } },
+      where: { userId, kind: { notIn: [coachingGoalEvent, dailyAdherenceKind] } },
       orderBy: { createdAt: "desc" },
       take: 20,
       select: { id: true, kind: true, createdAt: true, details: true },

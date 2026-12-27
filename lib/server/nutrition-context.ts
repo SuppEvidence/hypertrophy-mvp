@@ -1,3 +1,7 @@
+import { dailyAdherenceKind, summarizeDailyAdherence } from "@/lib/nutrition/daily-adherence";
+import { getDailyAdherence } from "./daily-nutrition-adherence";
+import { helsinkiDate } from "@/lib/coaching/weekly-coach-calendar";
+import { shiftDay } from "@/lib/recovery/dates";
 import { coachingGoalEvent } from "./coaching-goals";
 import { compactComparableExposures } from "@/lib/coaching/exposure-tolerance";
 import { getReviewedTrialMemory } from "./trial-outcomes";
@@ -141,7 +145,8 @@ export async function nutritionEvidenceStamp(
 export async function buildNutritionEvidence(userId: string) {
   const now = new Date();
   const since = new Date(now.getTime() - 56 * 86400000);
-  const [metrics, history, physique, phases, events, blocks, settings] =
+  const today = helsinkiDate(now);
+  const [metrics, history, physique, phases, events, blocks, settings, dailyAdherence] =
     await Promise.all([
       prisma.metricLog.findMany({
         where: { userId, isDraft: false, loggedAt: { gte: since, lte: now } },
@@ -174,7 +179,7 @@ export async function buildNutritionEvidence(userId: string) {
         take: 24,
       }),
       prisma.nutritionEvent.findMany({
-        where: { userId, kind: { not: coachingGoalEvent } },
+        where: { userId, kind: { notIn: [coachingGoalEvent, dailyAdherenceKind] } },
         orderBy: { createdAt: "desc" },
         take: 12,
         select: { kind: true, createdAt: true, details: true },
@@ -200,6 +205,7 @@ export async function buildNutritionEvidence(userId: string) {
         where: { userId },
         select: { physiqueTrainingLevel: true },
       }),
+      getDailyAdherence(userId, shiftDay(today, -56), shiftDay(today, -1)),
     ]);
   // Average one value per day first so repeated logging does not overweight a day.
   const fields = [
@@ -283,6 +289,9 @@ export async function buildNutritionEvidence(userId: string) {
       .filter((p) => p.startDate > now)
       .map((p) => ({ phase: p.phase, startDate: p.startDate })),
     weekly,
+    dailyDietAdherence: dailyAdherence.length ? Array.from({ length: 8 }, (_, index) =>
+      summarizeDailyAdherence(dailyAdherence, shiftDay(today, -7 * (index + 1)), shiftDay(today, -7 * index - 1))
+    ) : null,
     physique,
     training: exerciseIds.map((id) => {
       const rows = history.filter((h) => h.exerciseId === id);
